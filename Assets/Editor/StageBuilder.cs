@@ -31,7 +31,6 @@ public static class StageBuilder
     private const float DoorWidth = 2f;
 
     // 색
-    private static readonly Color WallColor = new Color(0.55f, 0.58f, 0.65f);
     private static readonly Color Orange = new Color(1.00f, 0.62f, 0.15f);
     private static readonly Color Blue = new Color(0.30f, 0.60f, 1.00f);
     private static readonly Color MineColor = new Color(0.35f, 0.80f, 1.00f);
@@ -44,6 +43,20 @@ public static class StageBuilder
     private const string LitMaterialPath = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/Sprite-Lit-Default.mat";
 
     private static Sprite square;
+
+    // 에셋 원본 (내려받은 스프라이트 시트) 과 잘라낸 결과를 저장할 폴더
+    private const string ArtFolder = "Assets/Sprites/Generated/";
+    private const string GroundSheet = "Assets/Sprites/Ground Tiles.png";
+    private const string WallSheet = "Assets/Sprites/DungeonWalls.png";
+    private const string SlimeSheet = "Assets/Sprites/Slime-Sheet.png";
+    private const string ObjectSheet = "Assets/Sprites/Objects.png";
+
+    private static Sprite floorSprite;
+    private static Sprite[] floorDecorSprites;
+    private static Sprite wallHorizontalSprite;
+    private static Sprite wallVerticalSprite;
+    private static Sprite slimeSprite;
+    private static Sprite candleSprite;
     private static Material litMaterial;
     private static bool darkStage; // 지금 만드는 스테이지가 어둠을 쓰는 스테이지인지
 
@@ -64,6 +77,9 @@ public static class StageBuilder
         {
             return;
         }
+
+        square = GetSquareSprite();
+        PrepareArt();
 
         BuildStage0();
         BuildStage1();
@@ -270,6 +286,7 @@ public static class StageBuilder
         public Camera camera;
         public PlayerController player;
         public GameObject dimOverlay;
+        public Color tint;         // 이 세계의 바닥과 벽에 입히는 색 (내 세계 = 푸른빛, 평행세계 = 붉은 보랏빛)
     }
 
     private class Stage
@@ -405,8 +422,26 @@ public static class StageBuilder
         camera.backgroundColor = backgroundColor;
         world.camera = camera;
 
-        // 바닥 (조명을 받는 판. 어두운 세계에서는 바닥과 벽이 함께 검게 보인다)
-        CreateBox(world.root, "Floor", Vector2.zero, new Vector2(14f, 14f), backgroundColor, -10);
+        world.tint = index == 0 ? new Color(0.80f, 0.90f, 1.00f) : new Color(1.00f, 0.78f, 0.92f);
+
+        // 방 바깥 배경 (조명을 받는 판. 어두운 세계에서는 바닥과 벽이 함께 검게 보인다)
+        CreateBox(world.root, "Backdrop", Vector2.zero, new Vector2(14f, 14f), backgroundColor, -11);
+
+        // 방 바닥: 바닥 타일을 9x11 칸에 반복해서 깐다
+        GameObject floor = CreateBox(world.root, "Floor", Vector2.zero, Vector2.one, world.tint, -10);
+        SpriteRenderer floorRenderer = floor.GetComponent<SpriteRenderer>();
+        floorRenderer.sprite = floorSprite;
+        floorRenderer.drawMode = SpriteDrawMode.Tiled;
+        floorRenderer.size = new Vector2(9f, 11f);
+
+        // 바닥 무늬(금, 돌)를 몇 칸에 흩뿌린다. 시드를 고정해 매번 같은 배치가 나온다 (무작위 요소 없음)
+        System.Random random = new System.Random(7 + index);
+        for (int i = 0; i < 8; i++)
+        {
+            Vector2 cell = new Vector2(random.Next(-4, 5), random.Next(-5, 6));
+            GameObject decor = CreateBox(world.root, "Floor Decor", cell, Vector2.one, world.tint, -9);
+            decor.GetComponent<SpriteRenderer>().sprite = floorDecorSprites[random.Next(floorDecorSprites.Length)];
+        }
 
         // 바깥 벽 (방 안쪽 크기: 가로 9, 세로 11)
         AddWall(world, "Wall Top", new Vector2(0f, 5.75f), new Vector2(10f, 0.5f));
@@ -420,10 +455,31 @@ public static class StageBuilder
         return world;
     }
 
+    // 벽: 충돌 크기는 그대로 두고, 보이는 모습만 벽 타일을 반복해서 그린다
+    // 가로 벽은 가로 타일을 옆으로, 세로 벽은 세로 타일을 위아래로 반복한다
     private static void AddWall(World world, string name, Vector2 localPosition, Vector2 size)
     {
-        GameObject wall = CreateBox(world.root, name, localPosition, size, WallColor, 0);
-        wall.AddComponent<BoxCollider2D>();
+        GameObject wall = CreateBox(world.root, name, localPosition, Vector2.one, world.tint, 0);
+        SpriteRenderer wallRenderer = wall.GetComponent<SpriteRenderer>();
+        wallRenderer.drawMode = SpriteDrawMode.Tiled;
+
+        bool horizontal = size.x >= size.y;
+        if (horizontal)
+        {
+            wallRenderer.sprite = wallHorizontalSprite;
+            wallRenderer.size = new Vector2(size.x, 1f);
+            wall.transform.localScale = new Vector3(1f, size.y, 1f); // 타일 한 장 높이를 벽 두께로 줄인다
+        }
+        else
+        {
+            wallRenderer.sprite = wallVerticalSprite;
+            wallRenderer.size = new Vector2(1f, size.y);
+            wall.transform.localScale = new Vector3(size.x, 1f, 1f);
+        }
+
+        BoxCollider2D wallCollider = wall.AddComponent<BoxCollider2D>();
+        wallCollider.size = wallRenderer.size; // 스케일과 곱해져서 실제 크기 = size
+        wallCollider.offset = Vector2.zero;
     }
 
     // 방을 가로지르는 벽을 만들되, doorX 위치에 문 하나 크기의 틈을 남긴다
@@ -572,7 +628,8 @@ public static class StageBuilder
 
     private static void AddSwitch(World world, Vector2 localPosition, Color color, LinkedObject target)
     {
-        GameObject switchObject = CreateBox(world.root, "Link Switch", localPosition, new Vector2(0.7f, 0.7f), color, 1);
+        GameObject switchObject = CreateBox(world.root, "Link Switch", localPosition, new Vector2(1f, 1f), color, 1);
+        switchObject.GetComponent<SpriteRenderer>().sprite = candleSprite; // 흰 촛대에 스위치 색을 입힌다
         BoxCollider2D switchCollider = switchObject.AddComponent<BoxCollider2D>();
         switchCollider.isTrigger = true;
         LinkSwitch linkSwitch = switchObject.AddComponent<LinkSwitch>();
@@ -602,14 +659,19 @@ public static class StageBuilder
 
     private static void AddPlayer(World world, Vector2 localPosition)
     {
-        Color color = world.index == 0 ? MineColor : ParallelColor;
-        GameObject playerObject = CreateBox(world.root, "Player " + world.index, localPosition, new Vector2(0.8f, 0.8f), color, 5);
+        // 내 세계의 나 = 원래 색 슬라임 / 평행세계의 나 = 보랏빛으로 물든 슬라임
+        Color color = world.index == 0 ? Color.white : new Color(1.00f, 0.72f, 1.00f);
+        GameObject playerObject = CreateBox(world.root, "Player " + world.index, localPosition, new Vector2(1.1f, 1.1f), color, 5);
+        playerObject.GetComponent<SpriteRenderer>().sprite = slimeSprite;
         Rigidbody2D playerRigidbody = playerObject.AddComponent<Rigidbody2D>();
         playerRigidbody.gravityScale = 0f;
         playerRigidbody.freezeRotation = true;
         playerRigidbody.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         playerRigidbody.interpolation = RigidbodyInterpolation2D.Interpolate;
-        playerObject.AddComponent<BoxCollider2D>();
+        // 충돌 범위는 그림의 몸통 부분만 (스케일 1.1 을 곱하면 약 0.8 x 0.66)
+        BoxCollider2D playerCollider = playerObject.AddComponent<BoxCollider2D>();
+        playerCollider.size = new Vector2(0.72f, 0.6f);
+        playerCollider.offset = new Vector2(0f, -0.08f);
         PlayerController player = playerObject.AddComponent<PlayerController>();
         player.worldIndex = world.index;
         world.player = player;
@@ -676,12 +738,13 @@ public static class StageBuilder
     }
 
     // 1x1 크기의 흰색 네모 스프라이트를 준비한다 (없으면 새로 만든다)
+    // 가져오기 설정이 바뀌어 있으면(예: 여러 스프라이트를 한꺼번에 PPU 16 으로 바꾼 경우) 다시 맞춘다
     private static Sprite GetSquareSprite()
     {
-        Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(SpritePath);
-        if (sprite != null)
+        if (File.Exists(SpritePath))
         {
-            return sprite;
+            SetupSpriteImport(SpritePath, 4f);
+            return AssetDatabase.LoadAssetAtPath<Sprite>(SpritePath);
         }
 
         Directory.CreateDirectory("Assets/Sprites");
@@ -708,6 +771,88 @@ public static class StageBuilder
         importer.SaveAndReimport();
 
         return AssetDatabase.LoadAssetAtPath<Sprite>(SpritePath);
+    }
+
+    // 내려받은 스프라이트 시트에서 필요한 칸만 잘라 Generated 폴더에 따로 저장한다
+    // 원본 시트의 가져오기 설정은 건드리지 않는다
+    private static void PrepareArt()
+    {
+        floorSprite = CropSprite(GroundSheet, 0, 0, 16, 16, "Floor");
+        floorDecorSprites = new[]
+        {
+            CropSprite(GroundSheet, 16, 96, 16, 16, "FloorCrack"),
+            CropSprite(GroundSheet, 2, 110, 16, 16, "FloorStones"),
+            CropSprite(GroundSheet, 48, 104, 16, 16, "FloorBricks"),
+        };
+        wallHorizontalSprite = CropSprite(WallSheet, 80, 5, 16, 16, "WallHorizontal");
+        wallVerticalSprite = CropSprite(WallSheet, 1, 40, 16, 16, "WallVertical");
+        slimeSprite = CropSprite(SlimeSheet, 0, 0, 32, 32, "Slime");
+        candleSprite = CropSprite(ObjectSheet, 102, 34, 20, 20, "Candle");
+    }
+
+    // 원본 그림의 (x, y) 에서 w x h 픽셀을 잘라 새 PNG 로 저장하고 스프라이트로 불러온다
+    // (x, y) 는 그림판처럼 왼쪽 위가 기준. 잘라낸 그림은 가로 w 픽셀이 1유닛이 되도록 설정한다
+    // 원본이 없으면 경고를 남기고 흰 네모를 대신 쓴다
+    private static Sprite CropSprite(string sourcePath, int x, int y, int w, int h, string name)
+    {
+        if (!File.Exists(sourcePath))
+        {
+            Debug.LogWarning("에셋 원본을 찾지 못했습니다: " + sourcePath + " (흰 네모로 대신합니다)");
+            return square;
+        }
+
+        Texture2D source = new Texture2D(2, 2);
+        source.LoadImage(File.ReadAllBytes(sourcePath));
+
+        // Texture2D 는 왼쪽 아래가 (0, 0) 이므로 세로 좌표를 뒤집는다
+        Color[] pixels = source.GetPixels(x, source.height - y - h, w, h);
+        Texture2D cropped = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        cropped.SetPixels(pixels);
+        cropped.Apply();
+
+        Directory.CreateDirectory(ArtFolder);
+        string outputPath = ArtFolder + name + ".png";
+        File.WriteAllBytes(outputPath, cropped.EncodeToPNG());
+        Object.DestroyImmediate(source);
+        Object.DestroyImmediate(cropped);
+
+        AssetDatabase.ImportAsset(outputPath, ImportAssetOptions.ForceUpdate);
+        SetupSpriteImport(outputPath, w);
+        return AssetDatabase.LoadAssetAtPath<Sprite>(outputPath);
+    }
+
+    // 픽셀 아트용 스프라이트 가져오기 설정 (한 장짜리, 흐림 없음, 압축 없음, 반복 그리기 가능)
+    private static void SetupSpriteImport(string path, float pixelsPerUnit)
+    {
+        TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(path);
+
+        TextureImporterSettings settings = new TextureImporterSettings();
+        importer.ReadTextureSettings(settings);
+
+        // 이미 올바르게 설정되어 있으면 다시 가져오지 않는다 (시간 절약)
+        bool alreadyOk = importer.textureType == TextureImporterType.Sprite
+            && importer.spriteImportMode == SpriteImportMode.Single
+            && Mathf.Approximately(importer.spritePixelsPerUnit, pixelsPerUnit)
+            && importer.filterMode == FilterMode.Point
+            && settings.spriteMeshType == SpriteMeshType.FullRect;
+        if (alreadyOk)
+        {
+            return;
+        }
+
+        importer.textureType = TextureImporterType.Sprite;
+        importer.spriteImportMode = SpriteImportMode.Single;
+        importer.spritePixelsPerUnit = pixelsPerUnit;
+        importer.filterMode = FilterMode.Point;
+        importer.mipmapEnabled = false;
+        importer.textureCompression = TextureImporterCompression.Uncompressed;
+
+        // Tiled 그리기 모드는 메시 타입이 Full Rect 여야 한다
+        importer.ReadTextureSettings(settings);
+        settings.spriteMeshType = SpriteMeshType.FullRect;
+        importer.SetTextureSettings(settings);
+
+        importer.SaveAndReimport();
     }
 
     // 빌드 목록을 "스테이지 순서대로 + 그 밖의 기존 씬" 으로 정리한다
