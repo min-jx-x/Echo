@@ -17,7 +17,12 @@ public static class StageBuilder
     private const string SceneFolder = "Assets/Scenes/";
 
     // 스테이지 순서 (빌드 목록에도 이 순서로 등록된다)
-    private static readonly string[] StageNames = { "Stage0", "Stage1", "Stage2" };
+    private static readonly string[] StageNames = { "Stage0", "Stage1", "Stage2", "Stage3" };
+
+    // 자기소개 (금고 비밀번호 = 학번 8자리, 마지막 클리어 화면에도 표시)
+    // 확인 필요: 아래 StudentId 는 임시 값이므로 실제 학번 8자리로 바꿔야 한다
+    private const string PlayerName = "강민재";
+    private const string StudentId = "12345678";
 
     // 평행세계는 같은 씬 안에서 오른쪽으로 멀리 떨어진 곳에 만든다
     private const float WorldOffsetX = 40f;
@@ -63,6 +68,7 @@ public static class StageBuilder
         BuildStage0();
         BuildStage1();
         BuildStage2();
+        BuildStage3();
 
         // 다 만든 뒤에는 첫 스테이지를 열어 둔다
         EditorSceneManager.OpenScene(SceneFolder + StageNames[0] + ".unity");
@@ -195,6 +201,65 @@ public static class StageBuilder
     }
 
     // ======================================================================
+    //  스테이지 3 (종합, 학번 금고): 힌트 패널 한 쌍, 숫자 다이얼 8칸, 금고 문
+    //  학번 8자리를 앞 4자리 / 뒤 4자리로 나눠서 두 세계에 흩어 놓았다
+    //   - 내 세계 패널에는 "앞 4자리"가 적혀 있지만, 그 숫자를 입력하는 다이얼은 평행세계에 있다
+    //   - 평행세계 패널에는 "뒤 4자리"가 적혀 있고, 그 숫자를 입력하는 다이얼은 내 세계에 있다
+    //  두 패널은 반전 연결이라 한쪽 힌트가 보이면 다른 쪽은 가려진다 (스위치로 번갈아 확인)
+    //
+    //  풀이
+    //   1) 내 세계 힌트(앞 4자리)를 읽고 외운다
+    //   2) 패널 스위치를 눌러 평행세계 힌트(뒤 4자리)를 보이게 하고 읽는다
+    //   3) 내 세계 다이얼에 뒤 4자리, 평행세계 다이얼에 앞 4자리를 입력한다
+    //   4) 8칸이 모두 맞으면 금고 문이 열리고, 두 세계의 나를 출구로 보낸다
+    // ======================================================================
+    private static void BuildStage3()
+    {
+        Stage stage = BeginStage("Stage 3", "서로의 힌트로 학번 금고를 열고 두 세계의 나를 탈출시키기");
+        World mine = stage.worlds[0];
+        World parallel = stage.worlds[1];
+
+        stage.guideText.text = "WASD 이동  ·  E 스위치/다이얼 올리기  ·  Q 다이얼 내리기  ·  Tab 세계 전환  ·  R 다시 시작";
+
+        string front = StudentId.Substring(0, 4);
+        string back = StudentId.Substring(4, 4);
+
+        const float gateY = 3f;
+
+        List<DigitDial> dials = new List<DigitDial>();
+        List<SafeGate> gates = new List<SafeGate>();
+
+        foreach (World world in stage.worlds)
+        {
+            AddDivider(world, gateY, 0f);
+            AddExit(world, new Vector2(0f, 4.5f));
+            AddPlayer(world, new Vector2(0f, -4.2f));
+            gates.Add(AddSafeGate(world, new Vector2(0f, gateY)));
+
+            // 내 세계 다이얼은 뒤 4자리, 평행세계 다이얼은 앞 4자리가 정답
+            string answer = world.index == 0 ? back : front;
+            for (int i = 0; i < 4; i++)
+            {
+                dials.Add(AddDial(world, new Vector2(-2.1f + i * 1.4f, -2.2f), answer[i] - '0'));
+            }
+        }
+
+        // 힌트 패널: 내 세계는 앞 4자리(처음부터 보임), 평행세계는 뒤 4자리(처음에는 가려짐)
+        LinkedPanel minePanel = AddHintPanel(mine, new Vector2(0f, 0.3f), front, true);
+        LinkedPanel parallelPanel = AddHintPanel(parallel, new Vector2(0f, 0.3f), back, false);
+        Pair(minePanel, parallelPanel);
+
+        AddSwitch(mine, new Vector2(-3.5f, -4.2f), Yellow, minePanel);
+        AddSwitch(parallel, new Vector2(3.5f, -4.2f), Yellow, parallelPanel);
+
+        SafeLock safeLock = new GameObject("Safe Lock").AddComponent<SafeLock>();
+        safeLock.dials = dials.ToArray();
+        safeLock.gates = gates.ToArray();
+
+        FinishStage(stage, 3);
+    }
+
+    // ======================================================================
     //  공통: 스테이지 시작 / 마무리
     // ======================================================================
 
@@ -213,6 +278,7 @@ public static class StageBuilder
         public GameManager gameManager;
         public PlayerSwitcher switcher;
         public Text controlText;
+        public Text guideText;
         public Text clearSubText;
     }
 
@@ -256,7 +322,7 @@ public static class StageBuilder
 
         CreateText(canvasTransform, "Goal Text", stageLabel + "  ·  " + goalMessage,
             34, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(1600f, 60f), Color.white);
-        CreateText(canvasTransform, "Guide Text", "WASD 이동  ·  E 스위치  ·  Tab 세계 전환  ·  R 다시 시작",
+        stage.guideText = CreateText(canvasTransform, "Guide Text", "WASD 이동  ·  E 스위치  ·  Tab 세계 전환  ·  R 다시 시작",
             30, new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(1400f, 50f), new Color(1f, 1f, 1f, 0.8f));
         CreateText(canvasTransform, "Mine Label", "내 세계",
             30, new Vector2(0.25f, 1f), new Vector2(0f, -100f), new Vector2(400f, 50f), MineColor);
@@ -307,7 +373,7 @@ public static class StageBuilder
         stage.gameManager.nextSceneName = hasNext ? StageNames[stageNumber + 1] : "";
         stage.clearSubText.text = hasNext
             ? "Enter: 다음 스테이지   ·   R: 다시 하기"
-            : "준비된 스테이지를 모두 탈출했습니다   ·   R: 다시 하기";
+            : "모든 스테이지를 탈출했습니다\n" + PlayerName + "  ·  " + StudentId + "\nR: 다시 하기";
 
         Directory.CreateDirectory(SceneFolder);
         string path = SceneFolder + StageNames[stageNumber] + ".unity";
@@ -426,6 +492,75 @@ public static class StageBuilder
         glow.pointLightOuterRadius = radius;
         glow.targetSortingLayers = SortingLayer.layers.Select(layer => layer.id).ToArray(); // 모든 레이어를 비춘다
         return glow;
+    }
+
+    // 금고 문 (출구 앞을 막는다. SafeLock 이 열어 준다)
+    private static SafeGate AddSafeGate(World world, Vector2 localPosition)
+    {
+        GameObject gateObject = CreateBox(world.root, "Safe Gate", localPosition, new Vector2(DoorWidth, 0.5f), Yellow, 1);
+        gateObject.AddComponent<BoxCollider2D>();
+        return gateObject.AddComponent<SafeGate>();
+    }
+
+    // 숫자 다이얼 한 칸 (E 로 0~9 순환)
+    private static DigitDial AddDial(World world, Vector2 localPosition, int correctDigit)
+    {
+        Vector2 size = new Vector2(1f, 1.3f);
+        GameObject dialObject = CreateBox(world.root, "Digit Dial", localPosition, size, new Color(0.22f, 0.27f, 0.38f), 1);
+        BoxCollider2D dialCollider = dialObject.AddComponent<BoxCollider2D>();
+        dialCollider.isTrigger = true;
+
+        DigitDial dial = dialObject.AddComponent<DigitDial>();
+        dial.correctDigit = correctDigit;
+        dial.digitText = AddWorldText(world.root, "Dial Text", "0", localPosition, size, 90, Color.white);
+        return dial;
+    }
+
+    // 힌트 패널 (반전 연결 대상). secret 은 "1234" 처럼 붙여 쓰고, 화면에는 "1 2 3 4" 로 보인다
+    private static LinkedPanel AddHintPanel(World world, Vector2 localPosition, string secret, bool startsOn)
+    {
+        Vector2 size = new Vector2(6f, 1.4f);
+        GameObject panelObject = CreateBox(world.root, "Hint Panel", localPosition, size, new Color(0.08f, 0.10f, 0.16f), 1);
+
+        LinkedPanel panel = panelObject.AddComponent<LinkedPanel>();
+        panel.startOn = startsOn;
+        panel.shownText = string.Join(" ", secret.Select(c => c.ToString()).ToArray());
+        panel.hiddenText = "?  ?  ?  ?";
+        panel.label = AddWorldText(world.root, "Hint Text", panel.hiddenText, localPosition, size, 100, Yellow);
+        return panel;
+    }
+
+    // 월드 공간에 놓이는 글자 (캔버스 크기 100픽셀 = 1유닛)
+    private static Text AddWorldText(Transform parent, string name, string content, Vector2 localPosition, Vector2 size, int fontSize, Color color)
+    {
+        GameObject canvasObject = new GameObject(name);
+        canvasObject.transform.SetParent(parent, false);
+        canvasObject.transform.localPosition = localPosition;
+        canvasObject.transform.localScale = new Vector3(0.01f, 0.01f, 1f);
+
+        Canvas canvas = canvasObject.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.sortingOrder = 20;
+        canvasObject.GetComponent<RectTransform>().sizeDelta = size * 100f;
+
+        GameObject textObject = new GameObject("Text");
+        textObject.transform.SetParent(canvasObject.transform, false);
+        Text text = textObject.AddComponent<Text>();
+        text.text = content;
+        text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        text.fontSize = fontSize;
+        text.alignment = TextAnchor.MiddleCenter;
+        text.color = color;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        text.verticalOverflow = VerticalWrapMode.Overflow;
+        text.raycastTarget = false;
+
+        RectTransform textRect = textObject.GetComponent<RectTransform>();
+        textRect.anchorMin = Vector2.zero;
+        textRect.anchorMax = Vector2.one;
+        textRect.offsetMin = Vector2.zero;
+        textRect.offsetMax = Vector2.zero;
+        return text;
     }
 
     // 두 물체를 서로의 짝으로 연결 (반전 연결)

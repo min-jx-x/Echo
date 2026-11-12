@@ -42,22 +42,37 @@ public class PlayerController : MonoBehaviour
         // E 키: 가까이 있는 물체와 상호작용
         if (keyboard.eKey.wasPressedThisFrame)
         {
-            TryInteract();
+            IInteractable interactable = FindNearest<IInteractable>();
+            if (interactable != null)
+            {
+                interactable.Interact(this);
+            }
+        }
+
+        // Q 키: 가까이 있는 숫자 다이얼을 한 칸 내린다
+        if (keyboard.qKey.wasPressedThisFrame)
+        {
+            DigitDial dial = FindNearest<DigitDial>();
+            if (dial != null)
+            {
+                dial.Decrease();
+            }
         }
     }
 
-    // 주변의 콜라이더 중 IInteractable을 가진 가장 가까운 물체와 상호작용
-    private void TryInteract()
+    // 상호작용 범위 안에서 T 컴포넌트를 가진 가장 가까운 물체를 찾는다 (없으면 null)
+    // T 에는 인터페이스(IInteractable)나 클래스(DigitDial) 모두 올 수 있다
+    private T FindNearest<T>() where T : class
     {
         Collider2D[] colliders = Physics2D.OverlapCircleAll(transform.position, interactRange);
 
-        IInteractable nearest = null;
+        T nearest = null;
         float nearestDistance = float.MaxValue;
 
         foreach (Collider2D collider in colliders)
         {
-            IInteractable interactable = collider.GetComponent<IInteractable>();
-            if (interactable == null)
+            T target = collider.GetComponent<T>();
+            if (target == null)
             {
                 continue;
             }
@@ -66,13 +81,10 @@ public class PlayerController : MonoBehaviour
             if (distance < nearestDistance)
             {
                 nearestDistance = distance;
-                nearest = interactable;
+                nearest = target;
             }
         }
 
-        if (nearest != null)
-        {
-            nearest.Interact(this);
-        }
+        return nearest;
     }
 }
