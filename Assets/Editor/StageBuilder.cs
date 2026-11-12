@@ -17,7 +17,7 @@ public static class StageBuilder
     private const string SceneFolder = "Assets/Scenes/";
 
     // 스테이지 순서 (빌드 목록에도 이 순서로 등록된다)
-    private static readonly string[] StageNames = { "Stage0", "Stage1" };
+    private static readonly string[] StageNames = { "Stage0", "Stage1", "Stage2" };
 
     // 평행세계는 같은 씬 안에서 오른쪽으로 멀리 떨어진 곳에 만든다
     private const float WorldOffsetX = 40f;
@@ -32,7 +32,15 @@ public static class StageBuilder
     private static readonly Color MineColor = new Color(0.35f, 0.80f, 1.00f);
     private static readonly Color ParallelColor = new Color(1.00f, 0.50f, 0.85f);
 
+    private static readonly Color Yellow = new Color(1.00f, 0.90f, 0.35f);
+    private static readonly Color GateColor = new Color(0.75f, 0.65f, 1.00f);
+
+    // 조명의 영향을 받는 스프라이트 재질 (URP 2D 기본 제공)
+    private const string LitMaterialPath = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/Sprite-Lit-Default.mat";
+
     private static Sprite square;
+    private static Material litMaterial;
+    private static bool darkStage; // 지금 만드는 스테이지가 어둠을 쓰는 스테이지인지
 
     // ======================================================================
     //  메뉴
@@ -54,6 +62,7 @@ public static class StageBuilder
 
         BuildStage0();
         BuildStage1();
+        BuildStage2();
 
         // 다 만든 뒤에는 첫 스테이지를 열어 둔다
         EditorSceneManager.OpenScene(SceneFolder + StageNames[0] + ".unity");
@@ -138,6 +147,54 @@ public static class StageBuilder
     }
 
     // ======================================================================
+    //  스테이지 2 (불 반전): 방 조명 한 쌍, 그림자 문, 조명 스위치 하나
+    //  두 세계의 조명은 반전 연결. 내 세계가 밝으면 평행세계는 어둡다
+    //  그림자 문은 자기 세계가 밝으면 닫히고 어두우면 열린다
+    //  → 밝으면 길이 보이지만 문이 닫히고, 어두우면 문이 열리지만 길이 안 보인다
+    //
+    //  시작 상태   내 세계: 밝음(문 닫힘) / 평행세계: 어두움(문 열림)
+    //  스위치      조명 스위치 = 내 세계 아래 칸
+    //
+    //  풀이
+    //   1) (선택) 조명 스위치를 눌러 평행세계를 밝혀 길을 외운 뒤 다시 누른다
+    //   2) 평행세계의 나: 어둠 속에서 열린 그림자 문을 지나 미로를 통과해 출구로
+    //   3) 나: 내 세계의 길을 외운 뒤 조명 스위치 (내 세계가 어두워지고 문이 열림)
+    //   4) 나: 어둠 속에서 문을 지나 출구로
+    // ======================================================================
+    private static void BuildStage2()
+    {
+        Stage stage = BeginStage("Stage 2", "빛이 있으면 그림자 문이 닫히고, 어두우면 열린다", true);
+        World mine = stage.worlds[0];
+        World parallel = stage.worlds[1];
+
+        const float gateWallY = -1f;
+
+        // 방 조명 한 쌍 (반전 연결)
+        LinkedLight mineLight = AddRoomLight(mine, true);
+        LinkedLight parallelLight = AddRoomLight(parallel, false);
+        Pair(mineLight, parallelLight);
+
+        foreach (World world in stage.worlds)
+        {
+            // 평행세계의 미로는 내 세계를 좌우로 뒤집은 모양
+            float flip = world.index == 0 ? 1f : -1f;
+
+            AddDivider(world, gateWallY, 0f);
+            AddWall(world, "Maze Wall A", new Vector2(-1.5f * flip, 1.25f), new Vector2(6f, 0.5f));
+            AddWall(world, "Maze Wall B", new Vector2(1.5f * flip, 3.25f), new Vector2(6f, 0.5f));
+            AddExit(world, new Vector2(2.5f * flip, 4.5f));
+            AddPlayer(world, new Vector2(0f, -4f));
+        }
+
+        AddShadowGate(mine, new Vector2(0f, gateWallY), mineLight);
+        AddShadowGate(parallel, new Vector2(0f, gateWallY), parallelLight);
+
+        AddSwitch(mine, new Vector2(-3f, -3.5f), Yellow, mineLight);
+
+        FinishStage(stage, 2);
+    }
+
+    // ======================================================================
     //  공통: 스테이지 시작 / 마무리
     // ======================================================================
 
@@ -160,8 +217,10 @@ public static class StageBuilder
     }
 
     // 빈 씬을 만들고 조명, 게임 매니저, 두 세계의 방과 카메라, UI를 배치한다
-    private static Stage BeginStage(string stageLabel, string goalMessage)
+    // dark가 true면 전체 조명을 끄고, 방 조명과 작은 빛들로만 보이게 한다
+    private static Stage BeginStage(string stageLabel, string goalMessage, bool dark = false)
     {
+        darkStage = dark;
         square = GetSquareSprite();
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -170,7 +229,7 @@ public static class StageBuilder
         GameObject lightObject = new GameObject("Global Light 2D");
         Light2D globalLight = lightObject.AddComponent<Light2D>();
         globalLight.lightType = Light2D.LightType.Global;
-        globalLight.intensity = 1f;
+        globalLight.intensity = dark ? 0f : 1f;
 
         GameObject managerObject = new GameObject("Game Manager");
         stage.gameManager = managerObject.AddComponent<GameManager>();
@@ -280,6 +339,9 @@ public static class StageBuilder
         camera.backgroundColor = backgroundColor;
         world.camera = camera;
 
+        // 바닥 (조명을 받는 판. 어두운 세계에서는 바닥과 벽이 함께 검게 보인다)
+        CreateBox(world.root, "Floor", Vector2.zero, new Vector2(14f, 14f), backgroundColor, -10);
+
         // 바깥 벽 (방 안쪽 크기: 가로 9, 세로 11)
         AddWall(world, "Wall Top", new Vector2(0f, 5.75f), new Vector2(10f, 0.5f));
         AddWall(world, "Wall Bottom", new Vector2(0f, -5.75f), new Vector2(10f, 0.5f));
@@ -328,6 +390,44 @@ public static class StageBuilder
         return door;
     }
 
+    // 방 전체를 비추는 조명을 만든다 (반전 연결 대상)
+    private static LinkedLight AddRoomLight(World world, bool startsOn)
+    {
+        Light2D roomLight = AddGlow(world.root, "Room Light", Vector2.zero, Color.white, 10f, startsOn ? 1f : 0f);
+        roomLight.pointLightInnerRadius = 9f;
+
+        LinkedLight linkedLight = roomLight.gameObject.AddComponent<LinkedLight>();
+        linkedLight.roomLight = roomLight;
+        linkedLight.startOn = startsOn;
+        return linkedLight;
+    }
+
+    // 자기 세계가 밝으면 닫히고 어두우면 열리는 문
+    private static void AddShadowGate(World world, Vector2 localPosition, LinkedLight worldLight)
+    {
+        GameObject gateObject = CreateBox(world.root, "Shadow Gate", localPosition, new Vector2(DoorWidth, 0.5f), GateColor, 1);
+        gateObject.AddComponent<BoxCollider2D>();
+        ShadowGate gate = gateObject.AddComponent<ShadowGate>();
+        gate.worldLight = worldLight;
+    }
+
+    // 주변만 비추는 작은 점 조명
+    private static Light2D AddGlow(Transform parent, string name, Vector2 localPosition, Color color, float radius, float intensity)
+    {
+        GameObject glowObject = new GameObject(name);
+        glowObject.transform.SetParent(parent, false);
+        glowObject.transform.localPosition = localPosition;
+
+        Light2D glow = glowObject.AddComponent<Light2D>();
+        glow.lightType = Light2D.LightType.Point;
+        glow.color = color;
+        glow.intensity = intensity;
+        glow.pointLightInnerRadius = 0f;
+        glow.pointLightOuterRadius = radius;
+        glow.targetSortingLayers = SortingLayer.layers.Select(layer => layer.id).ToArray(); // 모든 레이어를 비춘다
+        return glow;
+    }
+
     // 두 물체를 서로의 짝으로 연결 (반전 연결)
     private static void Pair(LinkedObject a, LinkedObject b)
     {
@@ -342,6 +442,12 @@ public static class StageBuilder
         switchCollider.isTrigger = true;
         LinkSwitch linkSwitch = switchObject.AddComponent<LinkSwitch>();
         linkSwitch.target = target;
+
+        // 어두운 스테이지에서는 스위치 위치를 알 수 있게 약하게 빛난다
+        if (darkStage)
+        {
+            AddGlow(world.root, "Switch Glow", localPosition, color, 1.2f, 0.8f);
+        }
     }
 
     private static void AddExit(World world, Vector2 localPosition)
@@ -351,6 +457,12 @@ public static class StageBuilder
         exitCollider.isTrigger = true;
         ExitZone exitZone = exitObject.AddComponent<ExitZone>();
         exitZone.worldIndex = world.index;
+
+        // 어두운 스테이지에서는 출구가 어둠 속에서도 빛난다
+        if (darkStage)
+        {
+            AddGlow(world.root, "Exit Glow", localPosition, new Color(0.4f, 1f, 0.55f), 1.6f, 0.9f);
+        }
     }
 
     private static void AddPlayer(World world, Vector2 localPosition)
@@ -366,6 +478,12 @@ public static class StageBuilder
         PlayerController player = playerObject.AddComponent<PlayerController>();
         player.worldIndex = world.index;
         world.player = player;
+
+        // 어두운 스테이지에서는 플레이어 주변만 살짝 보인다
+        if (darkStage)
+        {
+            AddGlow(playerObject.transform, "Player Glow", Vector2.zero, Color.white, 1.8f, 0.9f);
+        }
     }
 
     // 네모 스프라이트 하나를 만들어 위치·크기·색을 지정한다
@@ -380,6 +498,20 @@ public static class StageBuilder
         spriteRenderer.sprite = square;
         spriteRenderer.color = color;
         spriteRenderer.sortingOrder = sortingOrder;
+
+        // 조명의 영향을 받도록 Lit 재질을 지정한다
+        if (litMaterial == null)
+        {
+            litMaterial = AssetDatabase.LoadAssetAtPath<Material>(LitMaterialPath);
+            if (litMaterial == null)
+            {
+                Debug.LogWarning("Sprite-Lit-Default 재질을 찾지 못했습니다. 어둠 표현이 동작하지 않을 수 있습니다.");
+            }
+        }
+        if (litMaterial != null)
+        {
+            spriteRenderer.sharedMaterial = litMaterial;
+        }
         return box;
     }
 
