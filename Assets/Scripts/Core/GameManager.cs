@@ -4,12 +4,13 @@ using UnityEngine.SceneManagement;
 
 // 게임 진행 상태를 관리하는 게임 매니저 (싱글턴)
 // - 두 세계의 플레이어가 모두 출구에 도착했는지 확인
-// - 스테이지 클리어 처리, R 키 재시작
+// - 스테이지 클리어 처리, 다음 스테이지로 이동, R 키 재시작
 public class GameManager : MonoBehaviour
 {
     public static GameManager instance; // 싱글턴 접근용 변수
 
-    public GameObject clearUI; // 클리어 시 켜줄 UI
+    public GameObject clearUI;      // 클리어 시 켜줄 UI
+    public string nextSceneName;    // 클리어 후 넘어갈 씬 이름 (비어 있으면 마지막 스테이지)
 
     public bool isCleared { get; private set; } // 스테이지 클리어 여부
 
@@ -40,10 +41,23 @@ public class GameManager : MonoBehaviour
 
     private void Update()
     {
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard == null)
+        {
+            return;
+        }
+
         // R 키를 누르면 현재 스테이지를 처음부터 다시 시작
-        if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
+        if (keyboard.rKey.wasPressedThisFrame)
         {
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            return;
+        }
+
+        // 클리어한 상태에서 Enter 키를 누르면 다음 스테이지로 이동
+        if (isCleared && keyboard.enterKey.wasPressedThisFrame && !string.IsNullOrEmpty(nextSceneName))
+        {
+            SceneManager.LoadScene(nextSceneName);
         }
     }
 
