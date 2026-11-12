@@ -1,0 +1,71 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+
+// 게임 진행 상태를 관리하는 게임 매니저 (싱글턴)
+// - 두 세계의 플레이어가 모두 출구에 도착했는지 확인
+// - 스테이지 클리어 처리, R 키 재시작
+public class GameManager : MonoBehaviour
+{
+    public static GameManager instance; // 싱글턴 접근용 변수
+
+    public GameObject clearUI; // 클리어 시 켜줄 UI
+
+    public bool isCleared { get; private set; } // 스테이지 클리어 여부
+
+    // 각 세계의 플레이어가 출구에 도착해 있는지 (0 = 내 세계, 1 = 평행세계)
+    private bool[] arrived = new bool[2];
+
+    private void Awake()
+    {
+        // 씬에 게임 매니저가 하나만 존재하도록 보장
+        if (instance == null)
+        {
+            instance = this;
+        }
+        else
+        {
+            Debug.LogWarning("씬에 두 개 이상의 게임 매니저가 존재합니다!");
+            Destroy(gameObject);
+        }
+    }
+
+    private void Start()
+    {
+        if (clearUI != null)
+        {
+            clearUI.SetActive(false);
+        }
+    }
+
+    private void Update()
+    {
+        // R 키를 누르면 현재 스테이지를 처음부터 다시 시작
+        if (Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
+        {
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
+    }
+
+    // 출구(ExitZone)가 호출: 해당 세계의 플레이어가 출구에 들어왔는지/나갔는지 기록
+    public void SetArrived(int worldIndex, bool value)
+    {
+        arrived[worldIndex] = value;
+
+        // 두 세계 모두 출구에 도착해 있으면 클리어
+        if (!isCleared && arrived[0] && arrived[1])
+        {
+            StageClear();
+        }
+    }
+
+    private void StageClear()
+    {
+        isCleared = true;
+
+        if (clearUI != null)
+        {
+            clearUI.SetActive(true);
+        }
+    }
+}
