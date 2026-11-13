@@ -27,6 +27,7 @@ public static class StageBuilder
         BuildBridge,        // 교차 실체화 발판, 구덩이
         BuildEcho,          // 완전 암흑, 에코
         BuildGhost,         // 보이지 않는 귀신
+        BuildMirror,        // 거울 이동 (Tab 잠김)
         BuildSafe,          // 최종: 학번 금고
     };
 
@@ -394,6 +395,39 @@ public static class StageBuilder
 
         // ---------- 귀신 ----------
         AddGhost(stage, mine, parallel, new Vector2(-3f, 4.4f));
+
+        FinishStage(stage);
+    }
+
+    // ======================================================================
+    //  거울 이동: 두 세계의 내가 동시에 움직이고, 평행세계 쪽은 좌우가 반대 (Tab 잠김)
+    //  두 방 모두 가로벽 두 줄로 나뉘어 있고, 벽의 틈 위치가 세계마다 다르다
+    //   내 세계:   아래 벽 틈 = 왼쪽 끝, 위 벽 틈 = 가운데
+    //   평행세계:  아래 벽 틈 = 왼쪽 끝, 위 벽 틈 = 오른쪽
+    //  출구는 두 세계 모두 오른쪽 위
+    //
+    //  핵심: 막힘이 없으면 두 사람은 항상 거울처럼 대칭으로 움직여서 둘 다 틈에 맞출 수 없다
+    //        한쪽만 벽에 막히게 해서 서로의 위치를 어긋나게 만들어야 한다
+    //  (계산으로 풀 수 있는지 확인함: 최소 약 27칸 이동)
+    // ======================================================================
+    private static void BuildMirror()
+    {
+        Stage stage = BeginStage("거울 이동: 평행세계의 나는 좌우가 반대로 움직인다. 벽을 이용해 위치를 맞춰라");
+        stage.guideText.text = "WASD 이동 (두 세계 동시, 평행세계는 좌우 반대)  ·  E 스위치  ·  R 다시 시작";
+        stage.switcher.mirrorMode = true;
+        World mine = stage.worlds[0];
+        World parallel = stage.worlds[1];
+
+        AddDivider(mine, -2f, -3.5f);
+        AddDivider(mine, 2f, 0f);
+        AddDivider(parallel, -2f, -3.5f);
+        AddDivider(parallel, 2f, 2f);
+
+        foreach (World world in stage.worlds)
+        {
+            AddExit(world, new Vector2(3f, 4.6f));
+            AddPlayer(world, new Vector2(0f, -4.5f));
+        }
 
         FinishStage(stage);
     }

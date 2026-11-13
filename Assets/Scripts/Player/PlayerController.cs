@@ -10,6 +10,7 @@ public class PlayerController : MonoBehaviour
     public float speed = 5f;           // 이동 속력
     public float interactRange = 1.2f; // 상호작용 가능한 거리
     public bool isControlled;          // 현재 조작 중인 플레이어인지
+    public bool mirrorX;               // 거울 이동: 좌우 입력을 반대로 받는다 (PlayerSwitcher 가 정한다)
     public PlayerController counterpart; // 반대편 세계의 나 (추락 충격을 전달할 대상)
     public EchoSystem echo;              // 이 세계의 에코 시스템 (없으면 Space 로 소리를 낼 수 없다)
 
@@ -67,6 +68,12 @@ public class PlayerController : MonoBehaviour
         if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) direction.y -= 1f;
         if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) direction.x += 1f;
         if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) direction.x -= 1f;
+
+        // 거울 이동 중인 평행세계의 나는 좌우가 반대로 움직인다
+        if (mirrorX)
+        {
+            direction.x = -direction.x;
+        }
 
         // 대각선 이동이 더 빨라지지 않도록 정규화(크기 1)한 뒤 속력을 곱한다
         playerRigidbody.linearVelocity = direction.normalized * speed;
