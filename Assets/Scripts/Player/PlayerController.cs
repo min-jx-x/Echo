@@ -13,6 +13,7 @@ public class PlayerController : MonoBehaviour
     public bool mirrorX;               // 거울 이동: 좌우 입력을 반대로 받는다 (PlayerSwitcher 가 정한다)
     public PlayerController counterpart; // 반대편 세계의 나 (추락 충격을 전달할 대상)
     public EchoSystem echo;              // 이 세계의 에코 시스템 (없으면 Space 로 소리를 낼 수 없다)
+    public float footstepInterval = 0.8f; // 이만큼 걸을 때마다 발소리 에코가 난다
 
     public float knockbackSpeed = 6f;     // 충격으로 밀려나는 속력
     public float knockbackTime = 0.3f;    // 밀려나는 시간 (속력 x 시간 = 밀려나는 거리)
@@ -24,6 +25,7 @@ public class PlayerController : MonoBehaviour
     private Vector2 spawnPosition;     // 시작 위치 (떨어지면 여기로 돌아온다)
     private Vector2 knockbackVelocity;
     private float knockbackTimer;
+    private float footstepDistance;    // 마지막 발소리 이후 걸은 거리
 
     private void Awake()
     {
@@ -77,6 +79,17 @@ public class PlayerController : MonoBehaviour
 
         // 대각선 이동이 더 빨라지지 않도록 정규화(크기 1)한 뒤 속력을 곱한다
         playerRigidbody.linearVelocity = direction.normalized * speed;
+
+        // 발소리: 에코가 있는 세계에서 걸으면 일정 거리마다 작은 소리가 나서 바로 주변이 보인다
+        if (echo != null && direction != Vector2.zero)
+        {
+            footstepDistance += speed * Time.deltaTime;
+            if (footstepDistance >= footstepInterval)
+            {
+                footstepDistance = 0f;
+                echo.EmitFootstep(transform.position);
+            }
+        }
 
         // E 키: 가까이 있는 물체와 상호작용
         if (keyboard.eKey.wasPressedThisFrame)

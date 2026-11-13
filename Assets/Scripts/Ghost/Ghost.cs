@@ -101,14 +101,15 @@ public class Ghost : MonoBehaviour
         }
     }
 
-    // EchoSystem 이 호출: 음파가 평행세계 쪽 울림에 닿았다 (echoOrigin = 소리가 난 위치)
-    public void OnEchoHit(Vector2 echoOrigin)
+    // EchoSystem 이 호출: 음파가 평행세계 쪽 울림에 닿았다
+    // echoOrigin = 소리가 난 위치 / strong = 일부러 낸 큰 소리(Space)인지 (발소리는 false)
+    public void OnEchoHit(Vector2 echoOrigin, bool strong)
     {
         // 소리가 어디서 났든 모습은 드러난다
         revealTimer = revealTime;
 
-        // 밀려난 지 얼마 안 됐거나, 소리가 너무 멀리서 났으면 밀려나지 않는다
-        if (scareTimer > 0f || target == null || echoProxy == null)
+        // 발소리였거나, 밀려난 지 얼마 안 됐거나, 소리가 너무 멀리서 났으면 밀려나지 않는다
+        if (!strong || scareTimer > 0f || target == null || echoProxy == null)
         {
             return;
         }

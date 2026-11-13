@@ -15,6 +15,14 @@ public class EchoSystem : MonoBehaviour
     public float cooldown = 0.8f;       // 플레이어가 연속으로 소리를 낼 수 있는 간격
     public float dotSpacing = 0.12f;    // 지나간 자리에 점을 찍는 간격
 
+    // 발소리: 걸을 때 자동으로 나는 작은 소리 (바로 주변만 보인다)
+    public int footstepRays = 12;
+    public float footstepLifetime = 0.35f;  // 짧을수록 가까운 곳만 보인다 (스테이지가 뒤로 갈수록 짧게)
+
+    // 점이 남아 있는 시간 (길수록 벽 모양을 기억하기 쉽다)
+    public float wallDotLife = 1.6f;
+    public float floorDotLife = 0.6f;
+
     public Color waveColor = new Color(0.70f, 0.80f, 1.00f, 0.5f);
     public Color wallColor = new Color(0.90f, 0.95f, 1.00f, 1f);
     public Color exitColor = new Color(0.40f, 1.00f, 0.55f, 1f);
@@ -30,6 +38,7 @@ public class EchoSystem : MonoBehaviour
         public float life;
         public float travelled; // 마지막으로 점을 찍은 뒤 이동한 거리
         public int bounces;     // 남은 반사 횟수
+        public bool strong;     // 일부러 낸 큰 소리인지 (발소리는 false) → 귀신을 밀어낼 수 있는지
     }
 
     // 점이 그려지는 높이: 바닥 위 / 벽의 중간쯤
@@ -60,12 +69,18 @@ public class EchoSystem : MonoBehaviour
         }
 
         lastPlayerEchoTime = Time.time;
-        Emit(origin, rayCount, lifetime);
+        Emit(origin, rayCount, lifetime, true);
         return true;
     }
 
+    // 걸을 때 PlayerController 가 호출: 작은 발소리 (쿨타임 없음, 귀신을 밀어내지는 못함)
+    public void EmitFootstep(Vector2 origin)
+    {
+        Emit(origin, footstepRays, footstepLifetime, false);
+    }
+
     // origin 에서 count 개의 음파를 원형으로 내보낸다 (반전 연결 물체가 소리를 낼 때도 사용)
-    public void Emit(Vector2 origin, int count, float life)
+    public void Emit(Vector2 origin, int count, float life, bool strong = false)
     {
         for (int i = 0; i < count; i++)
         {
@@ -76,6 +91,7 @@ public class EchoSystem : MonoBehaviour
             wave.direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
             wave.life = life;
             wave.bounces = maxBounces;
+            wave.strong = strong;
             waves.Add(wave);
         }
     }
@@ -107,7 +123,7 @@ public class EchoSystem : MonoBehaviour
         if (FindSolidHit(wave.position, wave.direction, step, out hit))
         {
             // 부딪힌 자리는 크고 오래 남는 점 → 벽의 윤곽이 드러난다
-            EmitDot(hit.point, ColorOfSolid(hit.collider), 0.18f, 1.6f, WallDotHeight);
+            EmitDot(hit.point, ColorOfSolid(hit.collider), wave.strong ? 0.18f : 0.12f, wallDotLife, WallDotHeight);
 
             wave.position = hit.point + hit.normal * 0.02f;               // 벽 안으로 파고들지 않게 살짝 띄운다
             wave.direction = Vector2.Reflect(wave.direction, hit.normal); // 입사각 = 반사각
@@ -123,7 +139,8 @@ public class EchoSystem : MonoBehaviour
         if (wave.travelled >= dotSpacing)
         {
             wave.travelled = 0f;
-            EmitDot(wave.position, ColorOfFloor(wave.position, wave.origin), 0.1f, 0.6f, FloorDotHeight);
+            // 발소리 점은 Space 소리보다 작게 그린다
+            EmitDot(wave.position, ColorOfFloor(wave.position, wave.origin, wave.strong), wave.strong ? 0.1f : 0.06f, floorDotLife, FloorDotHeight);
         }
     }
 
@@ -168,7 +185,7 @@ public class EchoSystem : MonoBehaviour
     }
 
     // 바닥에 있는 것의 색: 귀신의 울림 > 출구 > 스위치·발판 > 켜진 다리 > 구덩이 > 빈 바닥
-    private Color ColorOfFloor(Vector2 point, Vector2 origin)
+    private Color ColorOfFloor(Vector2 point, Vector2 origin, bool strong)
     {
         Collider2D[] hits = Physics2D.OverlapPointAll(point);
         bool onPit = false;
@@ -183,7 +200,7 @@ public class EchoSystem : MonoBehaviour
             {
                 if (ghostEcho.ghost != null)
                 {
-                    ghostEcho.ghost.OnEchoHit(origin);
+                    ghostEcho.ghost.OnEchoHit(origin, strong);
                 }
                 return ghostColor;
             }

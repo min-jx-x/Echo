@@ -113,7 +113,7 @@ public static class StageBuilder
     // ======================================================================
     private static void BuildTutorial()
     {
-        Stage stage = BeginStage("목표: 두 세계의 나를 모두 초록색 출구로 보내기");
+        Stage stage = BeginStage("평행세계의 나는 앞을 볼 수 없다. 걸으면 발소리로, Space 로 주변을 느낀다. 두 사람 모두 초록 출구로");
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -194,8 +194,8 @@ public static class StageBuilder
     //  스위치      조명 스위치 = 내 세계 아래 칸
     //
     //  풀이
-    //   1) (선택) 조명 스위치를 눌러 평행세계를 밝혀 길을 외운 뒤 다시 누른다
-    //   2) 평행세계의 나: 어둠 속에서 열린 그림자 문을 지나 미로를 통과해 출구로
+    //   1) 평행세계의 나: (평행세계는 늘 암흑) 에코로 미로를 확인하며 열린 그림자 문을 지나 출구로
+    //   2) (평행세계의 조명은 눈에 보이는 빛을 내지 않고, 그림자 문의 상태에만 영향을 준다)
     //   3) 나: 내 세계의 길을 외운 뒤 조명 스위치 (내 세계가 어두워지고 문이 열림)
     //   4) 나: 어둠 속에서 문을 지나 출구로
     // ======================================================================
@@ -210,6 +210,7 @@ public static class StageBuilder
         // 방 조명 한 쌍 (반전 연결)
         LinkedLight mineLight = AddRoomLight(mine, true);
         LinkedLight parallelLight = AddRoomLight(parallel, false);
+        parallelLight.brightIntensity = 0f; // 앞을 볼 수 없는 세계: 조명의 상태는 그림자 문에만 영향을 준다
         Pair(mineLight, parallelLight);
 
         foreach (World world in stage.worlds)
@@ -305,14 +306,12 @@ public static class StageBuilder
     // ======================================================================
     private static void BuildEcho()
     {
-        Stage stage = BeginStage("빛이 없는 세계에서는 소리(Space)로 길을 찾아라", true);
+        Stage stage = BeginStage("멀리 있는 길은 Space 로 크게 소리를 내야 들린다");
         stage.guideText.text = "WASD 이동  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작";
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
-        blackWorldIndex = parallel.index;
 
         // 내 세계만 방 전체를 밝힌다 (평행세계는 조명 없음)
-        AddPlainRoomLight(mine);
 
         // ---------- 내 세계 ----------
         AddDivider(mine, 0.5f, -3.5f);
@@ -338,9 +337,6 @@ public static class StageBuilder
         AddSwitch(mine, new Vector2(3f, 2.5f), Orange, mineDoor);
 
         // 평행세계에 에코 시스템을 두고, 평행세계의 나와 반전 문을 연결
-        EchoSystem echo = AddEchoSystem(parallel);
-        parallel.player.echo = echo;
-        parallelDoor.gameObject.AddComponent<EchoOnChange>().echo = echo;
 
         FinishStage(stage);
     }
@@ -362,13 +358,11 @@ public static class StageBuilder
     // ======================================================================
     private static void BuildGhost()
     {
-        Stage stage = BeginStage("보이지 않는 무언가가 나를 쫓는다. 그것은 평행세계의 소리에만 드러난다", true);
+        Stage stage = BeginStage("보이지 않는 무언가가 나를 쫓는다. 그것은 평행세계의 소리에만 드러난다");
         stage.guideText.text = "WASD 이동  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작";
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
-        blackWorldIndex = parallel.index;
 
-        AddPlainRoomLight(mine);
 
         // ---------- 내 세계: 보이는 지그재그 미로 ----------
         AddWall(mine, "Maze Wall A", new Vector2(-1f, -2.5f), new Vector2(7f, 0.5f));  // 오른쪽에 틈
@@ -389,9 +383,6 @@ public static class StageBuilder
         Pair(mineDoor, parallelDoor);
         AddSwitch(parallel, new Vector2(3f, 2.6f), Orange, parallelDoor);
 
-        EchoSystem echo = AddEchoSystem(parallel);
-        parallel.player.echo = echo;
-        parallelDoor.gameObject.AddComponent<EchoOnChange>().echo = echo;
 
         // ---------- 귀신 ----------
         AddGhost(stage, mine, parallel, new Vector2(-3f, 4.4f));
@@ -413,7 +404,7 @@ public static class StageBuilder
     private static void BuildMirror()
     {
         Stage stage = BeginStage("거울 이동: 평행세계의 나는 좌우가 반대로 움직인다. 벽을 이용해 위치를 맞춰라");
-        stage.guideText.text = "WASD 이동 (두 세계 동시, 평행세계는 좌우 반대)  ·  E 스위치  ·  R 다시 시작";
+        stage.guideText.text = "WASD 이동 (두 세계 동시, 평행세계는 좌우 반대)  ·  E 스위치  ·  Space 에코  ·  R 다시 시작";
         stage.switcher.mirrorMode = true;
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
@@ -515,6 +506,7 @@ public static class StageBuilder
         public Text guideText;
         public Text clearSubText;
         public Transform canvas;
+        public EchoSystem echo;    // 평행세계의 에코 시스템 (모든 스테이지에 있다)
     }
 
     // 빈 씬을 만들고 조명, 게임 매니저, 두 세계의 방과 카메라, UI를 배치한다
@@ -523,27 +515,15 @@ public static class StageBuilder
     {
         string stageLabel = "Stage " + currentStageIndex;
         darkStage = dark;
-        blackWorldIndex = -1;
+        blackWorldIndex = 1; // 평행세계의 나는 앞을 볼 수 없다: 모든 스테이지에서 평행세계는 완전 암흑
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
         Stage stage = new Stage();
 
-        // 환경광: 어두운 스테이지는 완전히 0, 밝은 스테이지는 약하게
+        // 환경광은 0: 빛은 내 세계 위의 조명에서만 나온다 (평행세계를 완전 암흑으로 두기 위해)
         RenderSettings.skybox = null;
         RenderSettings.ambientMode = AmbientMode.Flat;
-        RenderSettings.ambientLight = dark ? Color.black : new Color(0.28f, 0.28f, 0.34f);
-
-        // 밝은 스테이지: 비스듬히 내리쬐는 방향광 하나로 두 세계를 함께 비춘다 (벽에 그림자가 생긴다)
-        if (!dark)
-        {
-            GameObject sunObject = new GameObject("Directional Light");
-            sunObject.transform.rotation = Quaternion.LookRotation(new Vector3(-0.35f, 0.5f, 1f).normalized, Vector3.up);
-            Light sun = sunObject.AddComponent<Light>();
-            sun.type = UnityEngine.LightType.Directional;
-            sun.color = new Color(1f, 0.95f, 0.88f);
-            sun.intensity = 1.1f;
-            sun.shadows = LightShadows.Soft;
-        }
+        RenderSettings.ambientLight = Color.black;
 
         // 빛 번짐(Bloom): 에코의 점, 출구 등 밝은 것이 은은하게 번져 보이게 한다
         GameObject volumeObject = new GameObject("Post Process Volume");
@@ -556,7 +536,16 @@ public static class StageBuilder
         stage.switcher = managerObject.AddComponent<PlayerSwitcher>();
 
         stage.worlds[0] = CreateWorld(0, "내 세계", Vector2.zero, new Color(0.10f, 0.13f, 0.20f));
-        stage.worlds[1] = CreateWorld(1, "평행세계", new Vector2(WorldOffsetX, 0f), new Color(0.17f, 0.10f, 0.20f));
+        stage.worlds[1] = CreateWorld(1, "평행세계", new Vector2(WorldOffsetX, 0f), new Color(0.02f, 0.01f, 0.03f));
+
+        // 내 세계는 위에서 비추는 조명으로 밝힌다 (dark 스테이지는 스테이지가 직접 조명을 만든다)
+        if (!dark)
+        {
+            AddPlainRoomLight(stage.worlds[0]);
+        }
+
+        // 평행세계의 나는 소리로 세상을 본다: 모든 스테이지에 에코 시스템
+        stage.echo = AddEchoSystem(stage.worlds[1]);
 
         // 화면 분할: 왼쪽 절반 = 내 세계, 오른쪽 절반 = 평행세계
         stage.worlds[0].camera.rect = new Rect(0f, 0f, 0.5f, 1f);
@@ -577,7 +566,7 @@ public static class StageBuilder
 
         CreateText(canvasTransform, "Goal Text", stageLabel + "  ·  " + goalMessage,
             34, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(1600f, 60f), Color.white);
-        stage.guideText = CreateText(canvasTransform, "Guide Text", "WASD 이동  ·  E 스위치  ·  Tab 세계 전환  ·  R 다시 시작",
+        stage.guideText = CreateText(canvasTransform, "Guide Text", "WASD 이동  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작",
             30, new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(1400f, 50f), new Color(1f, 1f, 1f, 0.8f));
         CreateText(canvasTransform, "Mine Label", "내 세계",
             30, new Vector2(0.25f, 1f), new Vector2(0f, -100f), new Vector2(400f, 50f), MineColor);
@@ -633,6 +622,39 @@ public static class StageBuilder
         stage.switcher.players = new[] { stage.worlds[0].player, stage.worlds[1].player };
         stage.switcher.dimOverlays = new[] { stage.worlds[0].dimOverlay, stage.worlds[1].dimOverlay };
         stage.switcher.controlText = stage.controlText;
+
+        // 평행세계의 나에게 에코를 주고, 평행세계의 반전 물체는 상태가 바뀔 때 소리를 내게 한다
+        stage.worlds[1].player.echo = stage.echo;
+        foreach (LinkedObject linked in stage.worlds[1].root.GetComponentsInChildren<LinkedObject>())
+        {
+            // 조명은 앞을 볼 수 없는 세계에서 소리를 내지 않는다
+            if (linked is LinkedLight || linked.GetComponent<EchoOnChange>() != null)
+            {
+                continue;
+            }
+
+            if (linked.GetComponent<EchoOnChange>() == null)
+            {
+                linked.gameObject.AddComponent<EchoOnChange>().echo = stage.echo;
+            }
+        }
+
+        // 난이도 곡선: 뒤 스테이지일수록 발소리가 작고(가까운 곳만 보임) 점이 빨리 사라진다
+        if (stageNumber <= 2)
+        {
+            stage.echo.footstepLifetime = 0.3f;
+            stage.echo.wallDotLife = 3f;
+        }
+        else if (stageNumber <= 5)
+        {
+            stage.echo.footstepLifetime = 0.22f;
+            stage.echo.wallDotLife = 2.2f;
+        }
+        else
+        {
+            stage.echo.footstepLifetime = 0.16f;
+            stage.echo.wallDotLife = 1.6f;
+        }
 
         // 두 플레이어를 서로의 "반대편의 나"로 연결 (추락 충격 전달용)
         stage.worlds[0].player.counterpart = stage.worlds[1].player;
@@ -751,10 +773,26 @@ public static class StageBuilder
         return linkedLight;
     }
 
-    // 방 위 높은 곳에서 방 전체를 비추는 점 조명 (어두운 스테이지에서 밝은 세계용)
+    // 방 위에서 비스듬히 내려 비추는 스포트라이트 (벽에 그림자가 생긴다)
+    // 방향광은 두 세계를 함께 비추기 때문에 쓰지 않는다. 스포트라이트는 범위가 정해져 있어 평행세계까지 닿지 않는다
+    // URP 조명은 거리의 제곱에 반비례해 어두워지므로 거리(약 15)의 제곱 정도로 intensity 를 준다
     private static Light AddPlainRoomLight(World world)
     {
-        return AddGlow(world.root, "Room Light", Vector2.zero, 8f, new Color(1f, 0.96f, 0.9f), 26f, 70f);
+        GameObject lightObject = new GameObject("Room Light");
+        lightObject.transform.SetParent(world.root, false);
+        lightObject.transform.localPosition = new Vector3(-3f, -4f, -14f);
+        Vector3 aim = world.root.TransformPoint(new Vector3(0f, 0.5f, 0f));
+        lightObject.transform.rotation = Quaternion.LookRotation(aim - lightObject.transform.position, Vector3.up);
+
+        Light roomLight = lightObject.AddComponent<Light>();
+        roomLight.type = UnityEngine.LightType.Spot;
+        roomLight.spotAngle = 75f;
+        roomLight.innerSpotAngle = 50f;
+        roomLight.range = 38f;
+        roomLight.intensity = 170f;
+        roomLight.color = new Color(1f, 0.95f, 0.88f);
+        roomLight.shadows = LightShadows.Soft;
+        return roomLight;
     }
 
     // 자기 세계가 밝으면 닫히고 어두우면 열리는 문
@@ -880,15 +918,18 @@ public static class StageBuilder
     private static Material GetLitMaterial()
     {
         Material material = AssetDatabase.LoadAssetAtPath<Material>(LitMaterialPath);
-        if (material != null)
+        if (material == null)
         {
-            return material;
+            Directory.CreateDirectory(MaterialFolder);
+            material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            AssetDatabase.CreateAsset(material, LitMaterialPath);
         }
 
-        Directory.CreateDirectory(MaterialFolder);
-        material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        material.SetFloat("_Smoothness", 0.15f);
-        AssetDatabase.CreateAsset(material, LitMaterialPath);
+        // 반짝이는 하이라이트를 없앤다 (하이라이트가 빛 번짐으로 번져 눈부셨음)
+        material.SetFloat("_Smoothness", 0f);
+        material.SetFloat("_SpecularHighlights", 0f);
+        material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+        EditorUtility.SetDirty(material);
         return material;
     }
 
@@ -914,20 +955,25 @@ public static class StageBuilder
     private static VolumeProfile GetVolumeProfile()
     {
         VolumeProfile profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(BloomProfilePath);
-        if (profile != null)
+        if (profile == null)
         {
-            return profile;
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, BloomProfilePath);
         }
 
-        profile = ScriptableObject.CreateInstance<VolumeProfile>();
-        AssetDatabase.CreateAsset(profile, BloomProfilePath);
+        Bloom bloom;
+        if (!profile.TryGet(out bloom))
+        {
+            bloom = profile.Add<Bloom>(true);
+            bloom.name = "Bloom";
+            AssetDatabase.AddObjectToAsset(bloom, profile);
+        }
 
-        Bloom bloom = profile.Add<Bloom>(true);
-        bloom.name = "Bloom";
-        bloom.threshold.Override(1f);
-        bloom.intensity.Override(1.5f);
-        bloom.scatter.Override(0.65f);
-        AssetDatabase.AddObjectToAsset(bloom, profile);
+        // 문턱을 높여서 조명 받은 물체는 번지지 않고, 에코 점처럼 아주 밝은 것만 번지게 한다
+        bloom.threshold.Override(1.4f);
+        bloom.intensity.Override(1.2f);
+        bloom.scatter.Override(0.6f);
+        EditorUtility.SetDirty(bloom);
 
         EditorUtility.SetDirty(profile);
         AssetDatabase.SaveAssets();
@@ -1120,7 +1166,7 @@ public static class StageBuilder
         CreateCapsuleVisual(playerObject.transform, 0.7f, 1f, 0f);
 
         // 내 세계의 나 = 하늘색 / 평행세계의 나 = 분홍빛 (화면 위 이름표 색과 같다)
-        playerObject.AddComponent<Tint>().Color = world.index == 0 ? MineColor : ParallelColor;
+        playerObject.AddComponent<Tint>().Color = world.index == 0 ? new Color(0.22f, 0.48f, 0.62f) : new Color(0.62f, 0.30f, 0.50f);
 
         Rigidbody2D playerRigidbody = playerObject.AddComponent<Rigidbody2D>();
         playerRigidbody.gravityScale = 0f;
@@ -1134,10 +1180,10 @@ public static class StageBuilder
         player.worldIndex = world.index;
         world.player = player;
 
-        // 어두운 스테이지에서는 플레이어 주변만 살짝 보인다 (완전 암흑 세계에서는 발밑만 겨우 보인다)
-        if (darkStage)
+        // 어두운 곳에서는 플레이어 주변만 살짝 보인다 (완전 암흑 세계에서는 자기 몸만 겨우 보인다)
+        bool black = world.index == blackWorldIndex;
+        if (darkStage || black)
         {
-            bool black = world.index == blackWorldIndex;
             AddGlow(playerObject.transform, "Player Glow", Vector2.zero, 1.2f, Color.white, black ? 1.6f : 3.5f, black ? 0.8f : 3f);
         }
     }
