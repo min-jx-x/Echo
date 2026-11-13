@@ -18,6 +18,7 @@ public class GameManager : MonoBehaviour
     private Coroutine noticeRoutine;
 
     public bool isCleared { get; private set; } // 스테이지 클리어 여부
+    public bool isGameOver { get; private set; } // 잡혀서 다시 시작을 기다리는 중인지
 
     // 각 세계의 플레이어가 출구에 도착해 있는지 (0 = 내 세계, 1 = 평행세계)
     private bool[] arrived = new bool[2];
@@ -92,13 +93,32 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    // 귀신 등에게 잡혔을 때: 문구를 보여 주고 잠시 뒤 스테이지를 처음부터 다시 시작
+    public void GameOver(string message)
+    {
+        if (isCleared || isGameOver)
+        {
+            return;
+        }
+
+        isGameOver = true;
+        ShowNotice(message);
+        StartCoroutine(RestartRoutine());
+    }
+
+    private IEnumerator RestartRoutine()
+    {
+        yield return new WaitForSeconds(1.5f);
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
     // 출구(ExitZone)가 호출: 해당 세계의 플레이어가 출구에 들어왔는지/나갔는지 기록
     public void SetArrived(int worldIndex, bool value)
     {
         arrived[worldIndex] = value;
 
         // 두 세계 모두 출구에 도착해 있으면 클리어
-        if (!isCleared && arrived[0] && arrived[1])
+        if (!isCleared && !isGameOver && arrived[0] && arrived[1])
         {
             StageClear();
         }

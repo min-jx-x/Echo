@@ -19,10 +19,12 @@ public class EchoSystem : MonoBehaviour
     public Color wallColor = new Color(0.90f, 0.95f, 1.00f, 1f);
     public Color exitColor = new Color(0.40f, 1.00f, 0.55f, 1f);
     public Color pitColor = new Color(1.00f, 0.30f, 0.30f, 1f);
+    public Color ghostColor = new Color(0.85f, 0.30f, 1.00f, 1f);
 
     // 음파 줄기 하나 (게임 오브젝트가 아니라 데이터만 가진다)
     private struct Wave
     {
+        public Vector2 origin;      // 소리가 처음 난 위치
         public Vector2 position;
         public Vector2 direction;
         public float life;
@@ -65,6 +67,7 @@ public class EchoSystem : MonoBehaviour
         {
             float angle = i * Mathf.PI * 2f / count;
             Wave wave = new Wave();
+            wave.origin = origin;
             wave.position = origin;
             wave.direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
             wave.life = life;
@@ -116,7 +119,7 @@ public class EchoSystem : MonoBehaviour
         if (wave.travelled >= dotSpacing)
         {
             wave.travelled = 0f;
-            EmitDot(wave.position, ColorOfFloor(wave.position), 0.1f, 0.6f);
+            EmitDot(wave.position, ColorOfFloor(wave.position, wave.origin), 0.1f, 0.6f);
         }
     }
 
@@ -160,8 +163,8 @@ public class EchoSystem : MonoBehaviour
         return wallColor;
     }
 
-    // 바닥에 있는 것의 색: 출구 > 스위치·발판 > 켜진 다리 > 구덩이 > 빈 바닥
-    private Color ColorOfFloor(Vector2 point)
+    // 바닥에 있는 것의 색: 귀신의 울림 > 출구 > 스위치·발판 > 켜진 다리 > 구덩이 > 빈 바닥
+    private Color ColorOfFloor(Vector2 point, Vector2 origin)
     {
         Collider2D[] hits = Physics2D.OverlapPointAll(point);
         bool onPit = false;
@@ -170,6 +173,17 @@ public class EchoSystem : MonoBehaviour
 
         foreach (Collider2D hit in hits)
         {
+            // 귀신의 울림: 반대편 세계의 귀신에게 "들켰다"고 알리고 보라색으로 표시
+            GhostEcho ghostEcho = hit.GetComponent<GhostEcho>();
+            if (ghostEcho != null)
+            {
+                if (ghostEcho.ghost != null)
+                {
+                    ghostEcho.ghost.OnEchoHit(origin);
+                }
+                return ghostColor;
+            }
+
             if (hit.GetComponent<ExitZone>() != null)
             {
                 return exitColor;

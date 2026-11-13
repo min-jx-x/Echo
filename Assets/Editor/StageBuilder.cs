@@ -8,7 +8,7 @@ using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
 // 에디터 전용 도구: 상단 메뉴 ParallelEscape 에서 스테이지 씬을 코드로 만들어 준다
-// 각 스테이지는 BuildStageN() 메서드 하나로 정의되어 있고,
+// 각 스테이지는 Build...() 메서드 하나로 정의되어 있고, 순서는 StageBuilders 배열이 정한다
 // 공통 부품(방, 문, 스위치, 출구, UI)은 아래쪽의 Add...() 메서드를 재사용한다
 // (게임 실행에는 포함되지 않는 Editor 폴더의 스크립트)
 public static class StageBuilder
@@ -17,12 +17,29 @@ public static class StageBuilder
     private const string SceneFolder = "Assets/Scenes/";
 
     // 스테이지 순서 (빌드 목록에도 이 순서로 등록된다)
-    private static readonly string[] StageNames = { "Stage0", "Stage1", "Stage2", "Stage3", "Stage4", "Stage5" };
+    // 이 배열 순서대로 Stage0, Stage1, ... 씬이 만들어지고 빌드 목록에도 이 순서로 등록된다
+    // 스테이지를 중간에 끼워 넣을 때는 여기에 한 줄만 추가하면 번호, 제목, 다음 스테이지 연결이 자동으로 맞춰진다
+    private static readonly System.Action[] StageBuilders =
+    {
+        BuildTutorial,      // 문 한 쌍
+        BuildDoorOrder,     // 문 두 쌍 순서
+        BuildLightReversal, // 불 반전, 그림자 문
+        BuildBridge,        // 교차 실체화 발판, 구덩이
+        BuildEcho,          // 완전 암흑, 에코
+        BuildGhost,         // 보이지 않는 귀신
+        BuildSafe,          // 최종: 학번 금고
+    };
+
+    private static int currentStageIndex; // 지금 만들고 있는 스테이지 번호
+
+    private static string SceneName(int index)
+    {
+        return "Stage" + index;
+    }
 
     // 자기소개 (금고 비밀번호 = 학번 8자리, 마지막 클리어 화면에도 표시)
-    // 확인 필요: 아래 StudentId 는 임시 값이므로 실제 학번 8자리로 바꿔야 한다
     private const string PlayerName = "강민재";
-    private const string StudentId = "12345678";
+    private const string StudentId = "20224058";
 
     // 평행세계는 같은 씬 안에서 오른쪽으로 멀리 떨어진 곳에 만든다
     private const float WorldOffsetX = 40f;
@@ -84,25 +101,24 @@ public static class StageBuilder
         square = GetSquareSprite();
         PrepareArt();
 
-        BuildStage0();
-        BuildStage1();
-        BuildStage2();
-        BuildStage3();
-        BuildStage4();
-        BuildStage5();
+        for (int i = 0; i < StageBuilders.Length; i++)
+        {
+            currentStageIndex = i;
+            StageBuilders[i]();
+        }
 
         // 다 만든 뒤에는 첫 스테이지를 열어 둔다
-        EditorSceneManager.OpenScene(SceneFolder + StageNames[0] + ".unity");
+        EditorSceneManager.OpenScene(SceneFolder + SceneName(0) + ".unity");
         Debug.Log("스테이지 전체 생성 완료");
     }
 
     // ======================================================================
-    //  스테이지 0 (튜토리얼): 스위치 하나, 문 한 쌍
+    //  튜토리얼: 스위치 하나, 문 한 쌍
     //  풀이: 평행세계의 나를 먼저 출구로 → 내 세계에서 스위치 → 나도 출구로
     // ======================================================================
-    private static void BuildStage0()
+    private static void BuildTutorial()
     {
-        Stage stage = BeginStage("Stage 0", "목표: 두 세계의 나를 모두 초록색 출구로 보내기");
+        Stage stage = BeginStage("목표: 두 세계의 나를 모두 초록색 출구로 보내기");
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -120,11 +136,11 @@ public static class StageBuilder
 
         AddSwitch(mine, new Vector2(-3f, -2f), Orange, mineDoor);
 
-        FinishStage(stage, 0);
+        FinishStage(stage);
     }
 
     // ======================================================================
-    //  스테이지 1 (문 반전, 순서 퍼즐): 문 두 쌍(주황, 파랑), 스위치 두 개
+    //  문 반전, 순서 퍼즐: 문 두 쌍(주황, 파랑), 스위치 두 개
     //  방은 아래 / 가운데 / 위 세 칸. 아래-가운데 사이가 주황 문, 가운데-위 사이가 파랑 문
     //
     //  시작 상태   내 세계: 주황 닫힘, 파랑 열림 / 평행세계: 주황 열림, 파랑 닫힘
@@ -137,9 +153,9 @@ public static class StageBuilder
     //   4) 나: 파랑 스위치를 한 번 더 (내 파랑 문이 다시 열림, 저쪽은 이미 지나갔으니 닫혀도 됨)
     //   5) 나: 위 칸 출구로 이동
     // ======================================================================
-    private static void BuildStage1()
+    private static void BuildDoorOrder()
     {
-        Stage stage = BeginStage("Stage 1", "같은 색 문은 두 세계에서 항상 반대로 움직인다");
+        Stage stage = BeginStage("같은 색 문은 두 세계에서 항상 반대로 움직인다");
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -170,11 +186,11 @@ public static class StageBuilder
         AddSwitch(parallel, new Vector2(2.5f, 0f), Orange, parallelOrange);
         AddSwitch(mine, new Vector2(-2.5f, 0f), Blue, mineBlue);
 
-        FinishStage(stage, 1);
+        FinishStage(stage);
     }
 
     // ======================================================================
-    //  스테이지 2 (불 반전): 방 조명 한 쌍, 그림자 문, 조명 스위치 하나
+    //  불 반전: 방 조명 한 쌍, 그림자 문, 조명 스위치 하나
     //  두 세계의 조명은 반전 연결. 내 세계가 밝으면 평행세계는 어둡다
     //  그림자 문은 자기 세계가 밝으면 닫히고 어두우면 열린다
     //  → 밝으면 길이 보이지만 문이 닫히고, 어두우면 문이 열리지만 길이 안 보인다
@@ -188,9 +204,9 @@ public static class StageBuilder
     //   3) 나: 내 세계의 길을 외운 뒤 조명 스위치 (내 세계가 어두워지고 문이 열림)
     //   4) 나: 어둠 속에서 문을 지나 출구로
     // ======================================================================
-    private static void BuildStage2()
+    private static void BuildLightReversal()
     {
-        Stage stage = BeginStage("Stage 2", "빛이 있으면 그림자 문이 닫히고, 어두우면 열린다", true);
+        Stage stage = BeginStage("빛이 있으면 그림자 문이 닫히고, 어두우면 열린다", true);
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -218,11 +234,11 @@ public static class StageBuilder
 
         AddSwitch(mine, new Vector2(-3f, -3.5f), Yellow, mineLight);
 
-        FinishStage(stage, 2);
+        FinishStage(stage);
     }
 
     // ======================================================================
-    //  스테이지 3 (교차 실체화 발판): 구덩이 두 줄, 다리 두 쌍, 발판 두 개
+    //  교차 실체화 발판: 구덩이 두 줄, 다리 두 쌍, 발판 두 개
     //  발판을 밟고 있는 동안에만 "반대편 세계"의 다리가 실체화된다
     //  다리도 반전 연결이라, 한쪽 다리가 생기면 반대쪽 같은 색 다리는 사라진다
     //  구덩이에 빠지면 빠진 사람은 시작점으로, 반대편의 나는 충격으로 시작점 쪽으로 밀려난다
@@ -238,9 +254,9 @@ public static class StageBuilder
     //   4) 평행세계의 나: 발판에서 내려온다 (평행 파랑 다리가 다시 생김) → 출구로
     //   주의: 다른 쪽이 다리 위에 있을 때 발판에서 내려오면 그 다리가 사라져 추락한다
     // ======================================================================
-    private static void BuildStage3()
+    private static void BuildBridge()
     {
-        Stage stage = BeginStage("Stage 3", "발판을 밟고 있는 동안에만 반대편 세계의 다리가 나타난다");
+        Stage stage = BeginStage("발판을 밟고 있는 동안에만 반대편 세계의 다리가 나타난다");
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -273,11 +289,11 @@ public static class StageBuilder
         AddPlate(mine, new Vector2(-3f, -3f), Orange, parallelOrange);
         AddPlate(parallel, new Vector2(-3f, 1.75f), Blue, mineBlue);
 
-        FinishStage(stage, 3);
+        FinishStage(stage);
     }
 
     // ======================================================================
-    //  스테이지 4 (완전 암흑 에코)
+    //  완전 암흑 에코
     //  내 세계는 밝고, 평행세계는 빛이 전혀 없다. 평행세계의 벽·구덩이·출구는 보이지 않는다
     //  평행세계의 나는 Space 로 소리를 내고, 반사되어 오는 음파로 길을 찾아야 한다
     //  반전 연결된 문이 바뀌면 그 문에서도 소리가 나서, 어둠 속 문의 위치가 드러난다
@@ -292,9 +308,9 @@ public static class StageBuilder
     //   3) 평행세계의 나: 에코로 벽과 구덩이를 확인하며 지그재그로 올라가 출구로
     //   구덩이에 빠지면 시작점으로 돌아가고, 내 쪽도 충격으로 밀려난다
     // ======================================================================
-    private static void BuildStage4()
+    private static void BuildEcho()
     {
-        Stage stage = BeginStage("Stage 4", "빛이 없는 세계에서는 소리(Space)로 길을 찾아라", true);
+        Stage stage = BeginStage("빛이 없는 세계에서는 소리(Space)로 길을 찾아라", true);
         stage.guideText.text = "WASD 이동  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작";
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
@@ -332,11 +348,66 @@ public static class StageBuilder
         parallel.player.echo = echo;
         parallelDoor.gameObject.AddComponent<EchoOnChange>().echo = echo;
 
-        FinishStage(stage, 4);
+        FinishStage(stage);
     }
 
     // ======================================================================
-    //  스테이지 5 (최종, 학번 금고): 힌트 패널 한 쌍, 숫자 다이얼 8칸, 금고 문
+    //  보이지 않는 귀신
+    //  내 세계(밝음)에 귀신이 있다. 나에게는 보이지 않고, 벽을 통과해 천천히 쫓아온다. 닿으면 처음부터
+    //  평행세계(완전 암흑)의 내가 에코를 쓰면, 같은 위치에 있는 귀신의 울림이 드러나고 귀신이 밀려나 멈춘다
+    //  귀신이 가까워지면 내 화면 가장자리가 어두워진다
+    //
+    //  내 세계: 지그재그 미로(보임). 마지막 벽의 오른쪽 틈은 주황 문(처음엔 닫힘). 출구는 왼쪽 위
+    //  평행세계: 구덩이가 흩어진 아래 칸, 가운데 벽 왼쪽 틈에 주황 문(처음엔 열림), 위 칸에 스위치와 출구
+    //
+    //  풀이
+    //   1) 나: 귀신을 피하며 지그재그로 올라가 닫힌 주황 문 앞까지 간다
+    //   2) 평행세계의 나: 에코로 구덩이를 피해 열린 문을 지나 스위치를 누른다 (내 문이 열림)
+    //      → 이동하면서 낸 에코가 귀신도 밀어내 준다
+    //   3) 둘 다 출구로
+    // ======================================================================
+    private static void BuildGhost()
+    {
+        Stage stage = BeginStage("보이지 않는 무언가가 나를 쫓는다. 그것은 평행세계의 소리에만 드러난다", true);
+        stage.guideText.text = "WASD 이동  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작";
+        World mine = stage.worlds[0];
+        World parallel = stage.worlds[1];
+        blackWorldIndex = parallel.index;
+
+        Light2D roomLight = AddGlow(mine.root, "Room Light", Vector2.zero, Color.white, 10f, 1f);
+        roomLight.pointLightInnerRadius = 9f;
+
+        // ---------- 내 세계: 보이는 지그재그 미로 ----------
+        AddWall(mine, "Maze Wall A", new Vector2(-1f, -2.5f), new Vector2(7f, 0.5f));  // 오른쪽에 틈
+        AddWall(mine, "Maze Wall B", new Vector2(1f, 0.5f), new Vector2(7f, 0.5f));    // 왼쪽에 틈
+        AddWall(mine, "Maze Wall C", new Vector2(-1f, 3f), new Vector2(7f, 0.5f));     // 오른쪽 틈 = 주황 문
+        AddExit(mine, new Vector2(-3f, 4.4f));
+        AddPlayer(mine, new Vector2(0f, -4.5f));
+        LinkedDoor mineDoor = AddDoor(mine, new Vector2(3.5f, 3f), Orange, false);
+
+        // ---------- 평행세계: 보이지 않는 방 ----------
+        AddDivider(parallel, 1.5f, -3.5f);
+        AddPit(parallel, new Vector2(-1.5f, -2.5f), new Vector2(3f, 1f));
+        AddPit(parallel, new Vector2(2f, -0.25f), new Vector2(3f, 1f));
+        AddPit(parallel, new Vector2(-1f, 0.75f), new Vector2(2f, 0.9f));
+        AddExit(parallel, new Vector2(0f, 4.6f));
+        AddPlayer(parallel, new Vector2(0f, -4.5f));
+        LinkedDoor parallelDoor = AddDoor(parallel, new Vector2(-3.5f, 1.5f), Orange, true);
+        Pair(mineDoor, parallelDoor);
+        AddSwitch(parallel, new Vector2(3f, 2.6f), Orange, parallelDoor);
+
+        EchoSystem echo = AddEchoSystem(parallel);
+        parallel.player.echo = echo;
+        parallelDoor.gameObject.AddComponent<EchoOnChange>().echo = echo;
+
+        // ---------- 귀신 ----------
+        AddGhost(stage, mine, parallel, new Vector2(-3f, 4.4f));
+
+        FinishStage(stage);
+    }
+
+    // ======================================================================
+    //  최종, 학번 금고: 힌트 패널 한 쌍, 숫자 다이얼 8칸, 금고 문
     //  학번 8자리를 앞 4자리 / 뒤 4자리로 나눠서 두 세계에 흩어 놓았다
     //   - 내 세계 패널에는 "앞 4자리"가 적혀 있지만, 그 숫자를 입력하는 다이얼은 평행세계에 있다
     //   - 평행세계 패널에는 "뒤 4자리"가 적혀 있고, 그 숫자를 입력하는 다이얼은 내 세계에 있다
@@ -348,9 +419,9 @@ public static class StageBuilder
     //   3) 내 세계 다이얼에 뒤 4자리, 평행세계 다이얼에 앞 4자리를 입력한다
     //   4) 8칸이 모두 맞으면 금고 문이 열리고, 두 세계의 나를 출구로 보낸다
     // ======================================================================
-    private static void BuildStage5()
+    private static void BuildSafe()
     {
-        Stage stage = BeginStage("Stage 5", "서로의 힌트로 학번 금고를 열고 두 세계의 나를 탈출시키기");
+        Stage stage = BeginStage("서로의 힌트로 학번 금고를 열고 두 세계의 나를 탈출시키기");
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -391,7 +462,7 @@ public static class StageBuilder
         safeLock.dials = dials.ToArray();
         safeLock.gates = gates.ToArray();
 
-        FinishStage(stage, 5);
+        FinishStage(stage);
     }
 
     // ======================================================================
@@ -416,12 +487,14 @@ public static class StageBuilder
         public Text controlText;
         public Text guideText;
         public Text clearSubText;
+        public Transform canvas;
     }
 
     // 빈 씬을 만들고 조명, 게임 매니저, 두 세계의 방과 카메라, UI를 배치한다
     // dark가 true면 전체 조명을 끄고, 방 조명과 작은 빛들로만 보이게 한다
-    private static Stage BeginStage(string stageLabel, string goalMessage, bool dark = false)
+    private static Stage BeginStage(string goalMessage, bool dark = false)
     {
+        string stageLabel = "Stage " + currentStageIndex;
         darkStage = dark;
         blackWorldIndex = -1;
         square = GetSquareSprite();
@@ -456,6 +529,7 @@ public static class StageBuilder
         scaler.matchWidthOrHeight = 0.5f;
         canvasObject.AddComponent<GraphicRaycaster>();
         Transform canvasTransform = canvasObject.transform;
+        stage.canvas = canvasTransform;
 
         CreateText(canvasTransform, "Goal Text", stageLabel + "  ·  " + goalMessage,
             34, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(1600f, 60f), Color.white);
@@ -503,8 +577,9 @@ public static class StageBuilder
     }
 
     // 컴포넌트끼리 연결하고, 씬을 저장하고, 빌드 목록에 등록한다
-    private static void FinishStage(Stage stage, int stageNumber)
+    private static void FinishStage(Stage stage)
     {
+        int stageNumber = currentStageIndex;
         stage.switcher.players = new[] { stage.worlds[0].player, stage.worlds[1].player };
         stage.switcher.dimOverlays = new[] { stage.worlds[0].dimOverlay, stage.worlds[1].dimOverlay };
         stage.switcher.controlText = stage.controlText;
@@ -514,18 +589,18 @@ public static class StageBuilder
         stage.worlds[1].player.counterpart = stage.worlds[0].player;
 
         // 다음 스테이지가 있으면 Enter로 넘어가고, 없으면 마지막 스테이지
-        bool hasNext = stageNumber + 1 < StageNames.Length;
-        stage.gameManager.nextSceneName = hasNext ? StageNames[stageNumber + 1] : "";
+        bool hasNext = stageNumber + 1 < StageBuilders.Length;
+        stage.gameManager.nextSceneName = hasNext ? SceneName(stageNumber + 1) : "";
         stage.clearSubText.text = hasNext
             ? "Enter: 다음 스테이지   ·   R: 다시 하기"
             : "모든 스테이지를 탈출했습니다\n" + PlayerName + "  ·  " + StudentId + "\nR: 다시 하기";
 
         Directory.CreateDirectory(SceneFolder);
-        string path = SceneFolder + StageNames[stageNumber] + ".unity";
+        string path = SceneFolder + SceneName(stageNumber) + ".unity";
         EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), path);
         RegisterBuildScenes();
 
-        Debug.Log(StageNames[stageNumber] + " 씬 생성 완료: " + path);
+        Debug.Log(SceneName(stageNumber) + " 씬 생성 완료: " + path);
     }
 
     // ======================================================================
@@ -716,6 +791,94 @@ public static class StageBuilder
         particleRenderer.sortingOrder = 50; // 바닥·벽보다 위, 조작 중이 아닐 때 덮는 판보다 아래
 
         return echoObject.AddComponent<EchoSystem>();
+    }
+
+    // 귀신 (haunted 세계에 있고, echoWorld 의 음파에만 드러난다)
+    private static Ghost AddGhost(Stage stage, World haunted, World echoWorld, Vector2 localPosition)
+    {
+        GameObject ghostObject = CreateBox(haunted.root, "Ghost", localPosition, new Vector2(1.2f, 1.2f), new Color(0.25f, 0.05f, 0.35f), 6);
+        ghostObject.GetComponent<SpriteRenderer>().sprite = slimeSprite; // 임시 모습: 검보라색 그림자 슬라임
+
+        Rigidbody2D ghostRigidbody = ghostObject.AddComponent<Rigidbody2D>();
+        ghostRigidbody.bodyType = RigidbodyType2D.Kinematic; // 벽에 막히지 않는다
+        ghostRigidbody.interpolation = RigidbodyInterpolation2D.Interpolate;
+        BoxCollider2D ghostCollider = ghostObject.AddComponent<BoxCollider2D>();
+        ghostCollider.isTrigger = true;
+        ghostCollider.size = new Vector2(0.6f, 0.5f);
+
+        // 반대편 세계의 같은 위치에 있는 울림 (음파가 닿는 판정용, 보이지 않음)
+        GameObject proxyObject = new GameObject("Ghost Echo");
+        proxyObject.transform.SetParent(echoWorld.root, false);
+        proxyObject.transform.localPosition = localPosition;
+        BoxCollider2D proxyCollider = proxyObject.AddComponent<BoxCollider2D>();
+        proxyCollider.isTrigger = true;
+        proxyCollider.size = new Vector2(0.9f, 0.9f);
+
+        Ghost ghost = ghostObject.AddComponent<Ghost>();
+        ghost.target = haunted.player;
+        ghost.echoProxy = proxyObject.transform;
+        ghost.proxyOffset = echoWorld.root.position - haunted.root.position;
+        ghost.dangerVignette = AddDangerVignette(stage, haunted.index);
+        proxyObject.AddComponent<GhostEcho>().ghost = ghost;
+        return ghost;
+    }
+
+    // 한쪽 화면 가장자리를 어둡게 덮는 UI 이미지 (평소에는 투명, 귀신이 가까우면 진해진다)
+    private static Image AddDangerVignette(Stage stage, int worldIndex)
+    {
+        GameObject vignetteObject = new GameObject("Danger Vignette");
+        vignetteObject.transform.SetParent(stage.canvas, false);
+        vignetteObject.transform.SetSiblingIndex(0); // 다른 글자보다 뒤에 그린다
+
+        Image image = vignetteObject.AddComponent<Image>();
+        image.sprite = GetVignetteSprite();
+        image.color = new Color(0.08f, 0f, 0.12f, 0f);
+        image.raycastTarget = false;
+
+        RectTransform rect = vignetteObject.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(worldIndex == 0 ? 0f : 0.5f, 0f);
+        rect.anchorMax = new Vector2(worldIndex == 0 ? 0.5f : 1f, 1f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        return image;
+    }
+
+    // 가운데는 투명하고 가장자리로 갈수록 불투명한 흰색 그림 (색은 Image 가 입힌다)
+    private static Sprite GetVignetteSprite()
+    {
+        string path = ArtFolder + "Vignette.png";
+        const int size = 128;
+
+        Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x + 0.5f) / size * 2f - 1f;
+                float dy = (y + 0.5f) / size * 2f - 1f;
+                float distance = Mathf.Sqrt(dx * dx + dy * dy);
+                float alpha = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.55f, 1.25f, distance));
+                texture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+            }
+        }
+        texture.Apply();
+
+        Directory.CreateDirectory(ArtFolder);
+        File.WriteAllBytes(path, texture.EncodeToPNG());
+        Object.DestroyImmediate(texture);
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+
+        TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        if (importer.textureType != TextureImporterType.Sprite || importer.filterMode != FilterMode.Bilinear)
+        {
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.filterMode = FilterMode.Bilinear; // 부드러운 그라데이션
+            importer.mipmapEnabled = false;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAssetAtPath<Sprite>(path);
     }
 
     // 구덩이 (빠지면 시작점으로)
@@ -1061,9 +1224,9 @@ public static class StageBuilder
     {
         List<EditorBuildSettingsScene> scenes = new List<EditorBuildSettingsScene>();
 
-        foreach (string stageName in StageNames)
+        for (int i = 0; i < StageBuilders.Length; i++)
         {
-            string path = SceneFolder + stageName + ".unity";
+            string path = SceneFolder + SceneName(i) + ".unity";
             if (File.Exists(path))
             {
                 scenes.Add(new EditorBuildSettingsScene(path, true));

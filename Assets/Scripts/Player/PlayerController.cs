@@ -54,7 +54,7 @@ public class PlayerController : MonoBehaviour
         }
 
         // 조작 중이 아니거나, 이미 클리어했다면 멈춰 있는다
-        bool cleared = GameManager.instance != null && GameManager.instance.isCleared;
+        bool cleared = GameManager.instance != null && (GameManager.instance.isCleared || GameManager.instance.isGameOver);
         if (!isControlled || cleared || keyboard == null)
         {
             playerRigidbody.linearVelocity = Vector2.zero;
