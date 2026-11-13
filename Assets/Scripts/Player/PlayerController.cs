@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -9,17 +10,48 @@ public class PlayerController : MonoBehaviour
     public float speed = 5f;           // 이동 속력
     public float interactRange = 1.2f; // 상호작용 가능한 거리
     public bool isControlled;          // 현재 조작 중인 플레이어인지
+    public PlayerController counterpart; // 반대편 세계의 나 (추락 충격을 전달할 대상)
+    public EchoSystem echo;              // 이 세계의 에코 시스템 (없으면 Space 로 소리를 낼 수 없다)
+
+    public float knockbackSpeed = 6f;     // 충격으로 밀려나는 속력
+    public float knockbackTime = 0.3f;    // 밀려나는 시간 (속력 x 시간 = 밀려나는 거리)
+
+    public bool IsFalling { get; private set; }
 
     private Rigidbody2D playerRigidbody;
+    private SpriteRenderer playerRenderer;
+    private Vector2 spawnPosition;     // 시작 위치 (떨어지면 여기로 돌아온다)
+    private Vector2 knockbackVelocity;
+    private float knockbackTimer;
 
     private void Awake()
     {
         playerRigidbody = GetComponent<Rigidbody2D>();
+        playerRenderer = GetComponent<SpriteRenderer>();
+
+        // 가만히 서 있어도 물리 검사(구덩이 트리거)가 계속 일어나도록 잠들지 않게 한다
+        playerRigidbody.sleepMode = RigidbodySleepMode2D.NeverSleep;
+        spawnPosition = transform.position;
     }
 
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
+
+        // 떨어지는 중에는 아무것도 못 한다
+        if (IsFalling)
+        {
+            playerRigidbody.linearVelocity = Vector2.zero;
+            return;
+        }
+
+        // 충격으로 밀려나는 중에는 조작 여부와 상관없이 밀려난다
+        if (knockbackTimer > 0f)
+        {
+            knockbackTimer -= Time.deltaTime;
+            playerRigidbody.linearVelocity = knockbackVelocity;
+            return;
+        }
 
         // 조작 중이 아니거나, 이미 클리어했다면 멈춰 있는다
         bool cleared = GameManager.instance != null && GameManager.instance.isCleared;
@@ -49,6 +81,12 @@ public class PlayerController : MonoBehaviour
             }
         }
 
+        // Space 키: 소리를 내서 에코로 주변을 파악한다 (에코가 있는 세계에서만)
+        if (keyboard.spaceKey.wasPressedThisFrame && echo != null)
+        {
+            echo.TryEmitFromPlayer(transform.position);
+        }
+
         // Q 키: 가까이 있는 숫자 다이얼을 한 칸 내린다
         if (keyboard.qKey.wasPressedThisFrame)
         {
@@ -57,6 +95,74 @@ public class PlayerController : MonoBehaviour
             {
                 dial.Decrease();
             }
+        }
+    }
+
+    // 구덩이(Pit)가 호출: 떨어져서 시작점으로 돌아가고, 반대편의 나에게 충격을 전달한다
+    public void Fall()
+    {
+        if (IsFalling)
+        {
+            return;
+        }
+
+        if (counterpart != null)
+        {
+            counterpart.KnockBack();
+        }
+
+        if (GameManager.instance != null)
+        {
+            GameManager.instance.ShowNotice("추락! 충격이 반대편 세계로 전해졌다");
+        }
+
+        StartCoroutine(FallRoutine());
+    }
+
+    // 추락 연출: 작아지며 사라졌다가 시작점에서 다시 나타난다
+    private IEnumerator FallRoutine()
+    {
+        IsFalling = true;
+        Vector3 originalScale = transform.localScale;
+
+        float time = 0f;
+        while (time < 0.4f)
+        {
+            time += Time.deltaTime;
+            transform.localScale = originalScale * Mathf.Lerp(1f, 0.1f, time / 0.4f);
+            yield return null;
+        }
+
+        playerRigidbody.position = spawnPosition;
+        transform.position = spawnPosition;
+        transform.localScale = originalScale;
+        IsFalling = false;
+    }
+
+    // 반대편 세계의 내가 떨어졌을 때: 시작점 쪽으로 잠깐 밀려나고 빨갛게 깜빡인다
+    // (발판 위에 서 있었다면 밀려 내려와서, 발판이 만들던 다리가 사라질 수 있다)
+    public void KnockBack()
+    {
+        if (IsFalling)
+        {
+            return;
+        }
+
+        Vector2 toSpawn = spawnPosition - playerRigidbody.position;
+        knockbackVelocity = toSpawn.magnitude > 0.1f ? toSpawn.normalized * knockbackSpeed : Vector2.zero;
+        knockbackTimer = knockbackTime;
+        StartCoroutine(FlashRoutine());
+    }
+
+    private IEnumerator FlashRoutine()
+    {
+        Color original = playerRenderer.color;
+        for (int i = 0; i < 3; i++)
+        {
+            playerRenderer.color = new Color(1f, 0.3f, 0.3f, original.a);
+            yield return new WaitForSeconds(0.08f);
+            playerRenderer.color = original;
+            yield return new WaitForSeconds(0.08f);
         }
     }
 

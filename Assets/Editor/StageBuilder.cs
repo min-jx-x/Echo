@@ -17,7 +17,7 @@ public static class StageBuilder
     private const string SceneFolder = "Assets/Scenes/";
 
     // 스테이지 순서 (빌드 목록에도 이 순서로 등록된다)
-    private static readonly string[] StageNames = { "Stage0", "Stage1", "Stage2", "Stage3" };
+    private static readonly string[] StageNames = { "Stage0", "Stage1", "Stage2", "Stage3", "Stage4", "Stage5" };
 
     // 자기소개 (금고 비밀번호 = 학번 8자리, 마지막 클리어 화면에도 표시)
     // 확인 필요: 아래 StudentId 는 임시 값이므로 실제 학번 8자리로 바꿔야 한다
@@ -59,6 +59,9 @@ public static class StageBuilder
     private static Sprite candleSprite;
     private static Material litMaterial;
     private static bool darkStage; // 지금 만드는 스테이지가 어둠을 쓰는 스테이지인지
+    private static int blackWorldIndex = -1; // 빛이 전혀 없는 세계 (-1 = 없음). 출구·스위치도 빛나지 않는다
+
+    private const string ParticleMaterialPath = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/ParticlesUnlit.mat";
 
     // ======================================================================
     //  메뉴
@@ -85,6 +88,8 @@ public static class StageBuilder
         BuildStage1();
         BuildStage2();
         BuildStage3();
+        BuildStage4();
+        BuildStage5();
 
         // 다 만든 뒤에는 첫 스테이지를 열어 둔다
         EditorSceneManager.OpenScene(SceneFolder + StageNames[0] + ".unity");
@@ -217,7 +222,121 @@ public static class StageBuilder
     }
 
     // ======================================================================
-    //  스테이지 3 (종합, 학번 금고): 힌트 패널 한 쌍, 숫자 다이얼 8칸, 금고 문
+    //  스테이지 3 (교차 실체화 발판): 구덩이 두 줄, 다리 두 쌍, 발판 두 개
+    //  발판을 밟고 있는 동안에만 "반대편 세계"의 다리가 실체화된다
+    //  다리도 반전 연결이라, 한쪽 다리가 생기면 반대쪽 같은 색 다리는 사라진다
+    //  구덩이에 빠지면 빠진 사람은 시작점으로, 반대편의 나는 충격으로 시작점 쪽으로 밀려난다
+    //
+    //  방 구조 (아래 → 위): 시작 칸 / 구덩이 1 / 가운데 칸 / 구덩이 2 / 출구 칸
+    //  주황 다리(구덩이 1): 처음엔 내 세계만 있음. 내 세계 주황 발판을 밟으면 평행세계 쪽에 생기고 내 쪽은 사라짐
+    //  파랑 다리(구덩이 2): 처음엔 평행세계만 있음. 평행세계 가운데 칸 파랑 발판을 밟으면 내 쪽에 생기고 평행 쪽은 사라짐
+    //
+    //  풀이
+    //   1) 나: 주황 발판 위에 선다 (평행세계 주황 다리 생김)
+    //   2) 평행세계의 나: 주황 다리로 구덩이 1을 건너 가운데 칸의 파랑 발판 위에 선다 (내 파랑 다리 생김)
+    //   3) 나: 발판에서 내려온다 (내 주황 다리가 다시 생김) → 주황 다리, 파랑 다리로 출구까지
+    //   4) 평행세계의 나: 발판에서 내려온다 (평행 파랑 다리가 다시 생김) → 출구로
+    //   주의: 다른 쪽이 다리 위에 있을 때 발판에서 내려오면 그 다리가 사라져 추락한다
+    // ======================================================================
+    private static void BuildStage3()
+    {
+        Stage stage = BeginStage("Stage 3", "발판을 밟고 있는 동안에만 반대편 세계의 다리가 나타난다");
+        World mine = stage.worlds[0];
+        World parallel = stage.worlds[1];
+
+        const float pit1Y = 0.25f;   // 구덩이 1 중심 (y -0.5 ~ 1.0)
+        const float pit1Height = 1.5f;
+        const float pit2Y = 3.125f;  // 구덩이 2 중심 (y 2.5 ~ 3.75)
+        const float pit2Height = 1.25f;
+        const float orangeBridgeX = 2.5f;
+        const float blueBridgeX = 0f;
+
+        foreach (World world in stage.worlds)
+        {
+            AddPit(world, new Vector2(0f, pit1Y), new Vector2(9f, pit1Height));
+            AddPit(world, new Vector2(0f, pit2Y), new Vector2(9f, pit2Height));
+            AddExit(world, new Vector2(0f, 4.6f));
+            AddPlayer(world, new Vector2(0f, -4.5f));
+        }
+
+        // 주황 다리 한 쌍: 처음엔 내 세계에만 있다
+        LinkedBridge mineOrange = AddBridge(mine, new Vector2(orangeBridgeX, pit1Y), new Vector2(1.6f, pit1Height), Orange, true);
+        LinkedBridge parallelOrange = AddBridge(parallel, new Vector2(orangeBridgeX, pit1Y), new Vector2(1.6f, pit1Height), Orange, false);
+        Pair(mineOrange, parallelOrange);
+
+        // 파랑 다리 한 쌍: 처음엔 평행세계에만 있다
+        LinkedBridge mineBlue = AddBridge(mine, new Vector2(blueBridgeX, pit2Y), new Vector2(1.6f, pit2Height), Blue, false);
+        LinkedBridge parallelBlue = AddBridge(parallel, new Vector2(blueBridgeX, pit2Y), new Vector2(1.6f, pit2Height), Blue, true);
+        Pair(mineBlue, parallelBlue);
+
+        // 발판은 "자기 세계"가 아니라 "반대편 세계"의 다리를 실체화한다 (교차 실체화)
+        AddPlate(mine, new Vector2(-3f, -3f), Orange, parallelOrange);
+        AddPlate(parallel, new Vector2(-3f, 1.75f), Blue, mineBlue);
+
+        FinishStage(stage, 3);
+    }
+
+    // ======================================================================
+    //  스테이지 4 (완전 암흑 에코)
+    //  내 세계는 밝고, 평행세계는 빛이 전혀 없다. 평행세계의 벽·구덩이·출구는 보이지 않는다
+    //  평행세계의 나는 Space 로 소리를 내고, 반사되어 오는 음파로 길을 찾아야 한다
+    //  반전 연결된 문이 바뀌면 그 문에서도 소리가 나서, 어둠 속 문의 위치가 드러난다
+    //
+    //  평행세계 (미로, 아래 → 위): 4개의 줄을 지그재그로 오른쪽 → 왼쪽 → 오른쪽 → 왼쪽
+    //   각 줄에 구덩이가 위나 아래 절반을 막고 있다. 둘째 벽의 왼쪽 틈은 반전 문(처음엔 닫힘)
+    //  내 세계: 가운데 벽의 왼쪽 틈에 반전 문(처음엔 열림), 벽 너머에 스위치
+    //
+    //  풀이
+    //   1) 나: 열린 문을 지나 스위치를 누른다 (내 문은 닫히고, 평행세계 문이 열리며 소리가 난다)
+    //   2) 나: 출구로
+    //   3) 평행세계의 나: 에코로 벽과 구덩이를 확인하며 지그재그로 올라가 출구로
+    //   구덩이에 빠지면 시작점으로 돌아가고, 내 쪽도 충격으로 밀려난다
+    // ======================================================================
+    private static void BuildStage4()
+    {
+        Stage stage = BeginStage("Stage 4", "빛이 없는 세계에서는 소리(Space)로 길을 찾아라", true);
+        stage.guideText.text = "WASD 이동  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작";
+        World mine = stage.worlds[0];
+        World parallel = stage.worlds[1];
+        blackWorldIndex = parallel.index;
+
+        // 내 세계만 방 전체를 밝힌다 (평행세계는 조명 없음)
+        Light2D roomLight = AddGlow(mine.root, "Room Light", Vector2.zero, Color.white, 10f, 1f);
+        roomLight.pointLightInnerRadius = 9f;
+
+        // ---------- 내 세계 ----------
+        AddDivider(mine, 0.5f, -3.5f);
+        AddExit(mine, new Vector2(0f, 4.5f));
+        AddPlayer(mine, new Vector2(0f, -4.5f));
+        LinkedDoor mineDoor = AddDoor(mine, new Vector2(-3.5f, 0.5f), Orange, true);
+
+        // ---------- 평행세계 (보이지 않는 미로) ----------
+        AddWall(parallel, "Maze Wall A", new Vector2(-1f, -2.5f), new Vector2(7f, 0.5f));   // 오른쪽에 틈
+        AddWall(parallel, "Maze Wall B", new Vector2(1f, 0.5f), new Vector2(7f, 0.5f));     // 왼쪽 틈 = 반전 문
+        AddWall(parallel, "Maze Wall C", new Vector2(-1f, 3f), new Vector2(7f, 0.5f));      // 오른쪽에 틈
+
+        AddPit(parallel, new Vector2(1.5f, -3.375f), new Vector2(2f, 1.25f));    // 1번 줄: 오른쪽 위 절반
+        AddPit(parallel, new Vector2(-0.5f, -1.625f), new Vector2(4f, 1.25f));   // 2번 줄: 아래 절반
+        AddPit(parallel, new Vector2(0.5f, 2.25f), new Vector2(4f, 1f));         // 3번 줄: 위 절반
+        AddPit(parallel, new Vector2(0.5f, 4.875f), new Vector2(2f, 1.25f));     // 4번 줄: 위 절반
+
+        AddExit(parallel, new Vector2(-3f, 4.4f));
+        AddPlayer(parallel, new Vector2(0f, -4.5f));
+        LinkedDoor parallelDoor = AddDoor(parallel, new Vector2(-3.5f, 0.5f), Orange, false);
+        Pair(mineDoor, parallelDoor);
+
+        AddSwitch(mine, new Vector2(3f, 2.5f), Orange, mineDoor);
+
+        // 평행세계에 에코 시스템을 두고, 평행세계의 나와 반전 문을 연결
+        EchoSystem echo = AddEchoSystem(parallel);
+        parallel.player.echo = echo;
+        parallelDoor.gameObject.AddComponent<EchoOnChange>().echo = echo;
+
+        FinishStage(stage, 4);
+    }
+
+    // ======================================================================
+    //  스테이지 5 (최종, 학번 금고): 힌트 패널 한 쌍, 숫자 다이얼 8칸, 금고 문
     //  학번 8자리를 앞 4자리 / 뒤 4자리로 나눠서 두 세계에 흩어 놓았다
     //   - 내 세계 패널에는 "앞 4자리"가 적혀 있지만, 그 숫자를 입력하는 다이얼은 평행세계에 있다
     //   - 평행세계 패널에는 "뒤 4자리"가 적혀 있고, 그 숫자를 입력하는 다이얼은 내 세계에 있다
@@ -229,9 +348,9 @@ public static class StageBuilder
     //   3) 내 세계 다이얼에 뒤 4자리, 평행세계 다이얼에 앞 4자리를 입력한다
     //   4) 8칸이 모두 맞으면 금고 문이 열리고, 두 세계의 나를 출구로 보낸다
     // ======================================================================
-    private static void BuildStage3()
+    private static void BuildStage5()
     {
-        Stage stage = BeginStage("Stage 3", "서로의 힌트로 학번 금고를 열고 두 세계의 나를 탈출시키기");
+        Stage stage = BeginStage("Stage 5", "서로의 힌트로 학번 금고를 열고 두 세계의 나를 탈출시키기");
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -272,7 +391,7 @@ public static class StageBuilder
         safeLock.dials = dials.ToArray();
         safeLock.gates = gates.ToArray();
 
-        FinishStage(stage, 3);
+        FinishStage(stage, 5);
     }
 
     // ======================================================================
@@ -304,6 +423,7 @@ public static class StageBuilder
     private static Stage BeginStage(string stageLabel, string goalMessage, bool dark = false)
     {
         darkStage = dark;
+        blackWorldIndex = -1;
         square = GetSquareSprite();
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -348,6 +468,10 @@ public static class StageBuilder
         stage.controlText = CreateText(canvasTransform, "Control Text", "조작 중: 내 세계",
             32, new Vector2(0.5f, 0f), new Vector2(0f, 95f), new Vector2(600f, 50f), new Color(1f, 0.9f, 0.4f));
 
+        // 추락 등 알림 문구 (평소에는 비어 있다)
+        stage.gameManager.noticeText = CreateText(canvasTransform, "Notice Text", "",
+            40, new Vector2(0.5f, 0.5f), new Vector2(0f, 200f), new Vector2(1400f, 60f), new Color(1f, 0.45f, 0.45f));
+
         // 화면 가운데 구분선
         GameObject divider = new GameObject("Divider");
         divider.transform.SetParent(canvasTransform, false);
@@ -384,6 +508,10 @@ public static class StageBuilder
         stage.switcher.players = new[] { stage.worlds[0].player, stage.worlds[1].player };
         stage.switcher.dimOverlays = new[] { stage.worlds[0].dimOverlay, stage.worlds[1].dimOverlay };
         stage.switcher.controlText = stage.controlText;
+
+        // 두 플레이어를 서로의 "반대편의 나"로 연결 (추락 충격 전달용)
+        stage.worlds[0].player.counterpart = stage.worlds[1].player;
+        stage.worlds[1].player.counterpart = stage.worlds[0].player;
 
         // 다음 스테이지가 있으면 Enter로 넘어가고, 없으면 마지막 스테이지
         bool hasNext = stageNumber + 1 < StageNames.Length;
@@ -550,6 +678,77 @@ public static class StageBuilder
         return glow;
     }
 
+    // 에코 시스템: 음파의 점을 그리는 파티클 시스템 + EchoSystem 스크립트
+    private static EchoSystem AddEchoSystem(World world)
+    {
+        GameObject echoObject = new GameObject("Echo System");
+        echoObject.transform.SetParent(world.root, false);
+
+        ParticleSystem particles = echoObject.AddComponent<ParticleSystem>();
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.loop = true;
+        main.playOnAwake = true;            // 계속 재생 상태로 두고, 점은 코드에서 직접 찍는다
+        main.startSpeed = 0f;
+        main.startLifetime = 1f;
+        main.startSize = 0.1f;
+        main.gravityModifier = 0f;
+        main.maxParticles = 10000;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.enabled = false;           // 자동으로는 아무것도 뿜지 않는다
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.enabled = false;
+
+        // 시간이 지나면 점이 서서히 투명해진다
+        ParticleSystem.ColorOverLifetimeModule fade = particles.colorOverLifetime;
+        fade.enabled = true;
+        Gradient gradient = new Gradient();
+        gradient.SetKeys(
+            new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+            new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+        fade.color = new ParticleSystem.MinMaxGradient(gradient);
+
+        ParticleSystemRenderer particleRenderer = echoObject.GetComponent<ParticleSystemRenderer>();
+        particleRenderer.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(ParticleMaterialPath); // 조명 영향 없음
+        particleRenderer.sortingOrder = 50; // 바닥·벽보다 위, 조작 중이 아닐 때 덮는 판보다 아래
+
+        return echoObject.AddComponent<EchoSystem>();
+    }
+
+    // 구덩이 (빠지면 시작점으로)
+    private static void AddPit(World world, Vector2 localPosition, Vector2 size)
+    {
+        GameObject pitObject = CreateBox(world.root, "Pit", localPosition, size, new Color(0.03f, 0.03f, 0.06f), -8);
+        BoxCollider2D pitCollider = pitObject.AddComponent<BoxCollider2D>();
+        pitCollider.isTrigger = true;
+        pitObject.AddComponent<Pit>();
+    }
+
+    // 구덩이 위의 다리 (반전 연결 대상). 콜라이더는 "여기 다리가 있다"는 판정용 트리거
+    private static LinkedBridge AddBridge(World world, Vector2 localPosition, Vector2 size, Color color, bool startsOn)
+    {
+        GameObject bridgeObject = CreateBox(world.root, "Linked Bridge", localPosition, size, color, -7);
+        BoxCollider2D bridgeCollider = bridgeObject.AddComponent<BoxCollider2D>();
+        bridgeCollider.isTrigger = true;
+        LinkedBridge bridge = bridgeObject.AddComponent<LinkedBridge>();
+        bridge.startOn = startsOn;
+        return bridge;
+    }
+
+    // 발판 (올라가 있는 동안 target 을 켠다)
+    private static void AddPlate(World world, Vector2 localPosition, Color color, LinkedObject target)
+    {
+        GameObject plateObject = CreateBox(world.root, "Pressure Plate", localPosition, new Vector2(1f, 1f), color, -7);
+        BoxCollider2D plateCollider = plateObject.AddComponent<BoxCollider2D>();
+        plateCollider.isTrigger = true;
+        PressurePlate plate = plateObject.AddComponent<PressurePlate>();
+        plate.target = target;
+        plate.pressedState = true;
+    }
+
     // 금고 문 (출구 앞을 막는다. SafeLock 이 열어 준다)
     private static SafeGate AddSafeGate(World world, Vector2 localPosition)
     {
@@ -635,8 +834,8 @@ public static class StageBuilder
         LinkSwitch linkSwitch = switchObject.AddComponent<LinkSwitch>();
         linkSwitch.target = target;
 
-        // 어두운 스테이지에서는 스위치 위치를 알 수 있게 약하게 빛난다
-        if (darkStage)
+        // 어두운 스테이지에서는 스위치 위치를 알 수 있게 약하게 빛난다 (완전 암흑 세계는 제외)
+        if (darkStage && world.index != blackWorldIndex)
         {
             AddGlow(world.root, "Switch Glow", localPosition, color, 1.2f, 0.8f);
         }
@@ -650,8 +849,8 @@ public static class StageBuilder
         ExitZone exitZone = exitObject.AddComponent<ExitZone>();
         exitZone.worldIndex = world.index;
 
-        // 어두운 스테이지에서는 출구가 어둠 속에서도 빛난다
-        if (darkStage)
+        // 어두운 스테이지에서는 출구가 어둠 속에서도 빛난다 (완전 암흑 세계는 제외)
+        if (darkStage && world.index != blackWorldIndex)
         {
             AddGlow(world.root, "Exit Glow", localPosition, new Color(0.4f, 1f, 0.55f), 1.6f, 0.9f);
         }
@@ -676,10 +875,11 @@ public static class StageBuilder
         player.worldIndex = world.index;
         world.player = player;
 
-        // 어두운 스테이지에서는 플레이어 주변만 살짝 보인다
+        // 어두운 스테이지에서는 플레이어 주변만 살짝 보인다 (완전 암흑 세계에서는 자기 몸만 겨우 보인다)
         if (darkStage)
         {
-            AddGlow(playerObject.transform, "Player Glow", Vector2.zero, Color.white, 1.8f, 0.9f);
+            bool black = world.index == blackWorldIndex;
+            AddGlow(playerObject.transform, "Player Glow", Vector2.zero, Color.white, black ? 0.7f : 1.8f, black ? 0.7f : 0.9f);
         }
     }
 

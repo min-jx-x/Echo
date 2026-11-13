@@ -1,0 +1,211 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+// 에코로케이션 (한 세계에 하나)
+// 소리를 내면 음파 줄기들이 원형으로 퍼져 나가고, 단단한 물체(벽, 닫힌 문)에 부딪히면 반사된다
+// 음파가 지나간 자리와 부딪힌 자리에 잠깐 빛나는 점을 남겨서, 완전한 어둠 속에서도 주변 모양을 알 수 있게 한다
+//  - 벽: 흰색 / 문: 그 문의 색 / 출구: 초록 / 구덩이: 빨강 / 스위치·발판: 그 색
+// 점은 파티클 시스템 하나로 그린다 (오브젝트를 수천 개 만들지 않아 가볍다)
+public class EchoSystem : MonoBehaviour
+{
+    public int rayCount = 40;           // 한 번에 퍼지는 음파 줄기 수
+    public float speed = 9f;            // 음파 속력
+    public float lifetime = 1.1f;       // 음파가 살아 있는 시간 (속력 x 시간 = 닿는 거리)
+    public int maxBounces = 2;          // 최대 반사 횟수
+    public float cooldown = 0.8f;       // 플레이어가 연속으로 소리를 낼 수 있는 간격
+    public float dotSpacing = 0.12f;    // 지나간 자리에 점을 찍는 간격
+
+    public Color waveColor = new Color(0.70f, 0.80f, 1.00f, 0.5f);
+    public Color wallColor = new Color(0.90f, 0.95f, 1.00f, 1f);
+    public Color exitColor = new Color(0.40f, 1.00f, 0.55f, 1f);
+    public Color pitColor = new Color(1.00f, 0.30f, 0.30f, 1f);
+
+    // 음파 줄기 하나 (게임 오브젝트가 아니라 데이터만 가진다)
+    private struct Wave
+    {
+        public Vector2 position;
+        public Vector2 direction;
+        public float life;
+        public float travelled; // 마지막으로 점을 찍은 뒤 이동한 거리
+        public int bounces;     // 남은 반사 횟수
+    }
+
+    private readonly List<Wave> waves = new List<Wave>();
+    private readonly RaycastHit2D[] hitBuffer = new RaycastHit2D[8];
+    private ParticleSystem particles;
+    private ContactFilter2D solidFilter;
+    private float lastPlayerEchoTime = -999f;
+
+    private void Awake()
+    {
+        particles = GetComponent<ParticleSystem>();
+
+        // 트리거(출구, 구덩이, 스위치)는 통과하고 단단한 콜라이더에만 반사되도록 한다
+        solidFilter = new ContactFilter2D();
+        solidFilter.useTriggers = false;
+    }
+
+    // 플레이어가 Space 로 소리를 낼 때 (쿨타임 적용)
+    public bool TryEmitFromPlayer(Vector2 origin)
+    {
+        if (Time.time - lastPlayerEchoTime < cooldown)
+        {
+            return false;
+        }
+
+        lastPlayerEchoTime = Time.time;
+        Emit(origin, rayCount, lifetime);
+        return true;
+    }
+
+    // origin 에서 count 개의 음파를 원형으로 내보낸다 (반전 연결 물체가 소리를 낼 때도 사용)
+    public void Emit(Vector2 origin, int count, float life)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            float angle = i * Mathf.PI * 2f / count;
+            Wave wave = new Wave();
+            wave.position = origin;
+            wave.direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            wave.life = life;
+            wave.bounces = maxBounces;
+            waves.Add(wave);
+        }
+    }
+
+    private void Update()
+    {
+        // 뒤에서부터 돌아야 중간에 지워도 순서가 꼬이지 않는다
+        for (int i = waves.Count - 1; i >= 0; i--)
+        {
+            Wave wave = waves[i];
+            Move(ref wave, speed * Time.deltaTime);
+            wave.life -= Time.deltaTime;
+
+            if (wave.life <= 0f || wave.bounces < 0)
+            {
+                waves.RemoveAt(i);
+            }
+            else
+            {
+                waves[i] = wave;
+            }
+        }
+    }
+
+    // 음파 하나를 step 만큼 이동시킨다. 앞에 단단한 물체가 있으면 반사
+    private void Move(ref Wave wave, float step)
+    {
+        RaycastHit2D hit;
+        if (FindSolidHit(wave.position, wave.direction, step, out hit))
+        {
+            // 부딪힌 자리는 크고 오래 남는 점 → 벽의 윤곽이 드러난다
+            EmitDot(hit.point, ColorOfSolid(hit.collider), 0.18f, 1.6f);
+
+            wave.position = hit.point + hit.normal * 0.02f;               // 벽 안으로 파고들지 않게 살짝 띄운다
+            wave.direction = Vector2.Reflect(wave.direction, hit.normal); // 입사각 = 반사각
+            wave.bounces--;
+        }
+        else
+        {
+            wave.position += wave.direction * step;
+        }
+
+        // 지나간 자리에는 작고 짧게 남는 점 (바닥의 출구, 구덩이 등은 색이 다르게 보인다)
+        wave.travelled += step;
+        if (wave.travelled >= dotSpacing)
+        {
+            wave.travelled = 0f;
+            EmitDot(wave.position, ColorOfFloor(wave.position), 0.1f, 0.6f);
+        }
+    }
+
+    // 가장 가까운 단단한 물체를 찾는다 (플레이어 자신, 시작점이 안에 있는 콜라이더는 제외)
+    private bool FindSolidHit(Vector2 origin, Vector2 direction, float distance, out RaycastHit2D best)
+    {
+        best = new RaycastHit2D();
+        bool found = false;
+        int count = Physics2D.Raycast(origin, direction, solidFilter, hitBuffer, distance);
+
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit2D hit = hitBuffer[i];
+            if (hit.distance < 0.001f || hit.collider.GetComponent<PlayerController>() != null)
+            {
+                continue;
+            }
+
+            if (!found || hit.distance < best.distance)
+            {
+                best = hit;
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    // 부딪힌 물체의 색: 문 등 색이 있는 장치는 그 색, 나머지는 벽 색
+    private Color ColorOfSolid(Collider2D solid)
+    {
+        bool isDevice = solid.GetComponent<LinkedObject>() != null
+            || solid.GetComponent<SafeGate>() != null
+            || solid.GetComponent<ShadowGate>() != null;
+
+        if (isDevice)
+        {
+            Color color = solid.GetComponent<SpriteRenderer>().color;
+            color.a = 1f;
+            return color;
+        }
+        return wallColor;
+    }
+
+    // 바닥에 있는 것의 색: 출구 > 스위치·발판 > 켜진 다리 > 구덩이 > 빈 바닥
+    private Color ColorOfFloor(Vector2 point)
+    {
+        Collider2D[] hits = Physics2D.OverlapPointAll(point);
+        bool onPit = false;
+        bool hasDevice = false;
+        Color deviceColor = waveColor;
+
+        foreach (Collider2D hit in hits)
+        {
+            if (hit.GetComponent<ExitZone>() != null)
+            {
+                return exitColor;
+            }
+
+            LinkedBridge bridge = hit.GetComponent<LinkedBridge>();
+            bool isOnBridge = bridge != null && bridge.IsOn;
+            bool isSwitch = hit.GetComponent<LinkSwitch>() != null || hit.GetComponent<PressurePlate>() != null;
+            if (isSwitch || isOnBridge)
+            {
+                hasDevice = true;
+                deviceColor = hit.GetComponent<SpriteRenderer>().color;
+                deviceColor.a = 1f;
+            }
+
+            if (hit.GetComponent<Pit>() != null)
+            {
+                onPit = true;
+            }
+        }
+
+        if (hasDevice)
+        {
+            return deviceColor;
+        }
+        return onPit ? pitColor : waveColor;
+    }
+
+    private void EmitDot(Vector2 position, Color color, float size, float life)
+    {
+        ParticleSystem.EmitParams dot = new ParticleSystem.EmitParams();
+        dot.position = new Vector3(position.x, position.y, 0f);
+        dot.velocity = Vector3.zero;
+        dot.startColor = color;
+        dot.startSize = size;
+        dot.startLifetime = life;
+        particles.Emit(dot, 1);
+    }
+}
