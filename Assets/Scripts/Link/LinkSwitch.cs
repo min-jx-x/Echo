@@ -6,13 +6,13 @@ public class LinkSwitch : MonoBehaviour, IInteractable
 {
     public LinkedObject target; // 이 스위치가 조작하는 물체
 
-    private SpriteRenderer switchRenderer;
+    private Tint switchTint;
     private Color baseColor;
 
     private void Awake()
     {
-        switchRenderer = GetComponent<SpriteRenderer>();
-        baseColor = switchRenderer.color;
+        switchTint = GetComponent<Tint>();
+        baseColor = switchTint.Color;
     }
 
     private void Start()
@@ -44,6 +44,6 @@ public class LinkSwitch : MonoBehaviour, IInteractable
     // 대상이 켜져 있으면 밝게, 꺼져 있으면 어둡게
     private void UpdateColor(bool on)
     {
-        switchRenderer.color = on ? baseColor : baseColor * 0.5f + new Color(0f, 0f, 0f, 0.5f);
+        switchTint.Color = on ? baseColor : baseColor * 0.4f + new Color(0f, 0f, 0f, 0.6f);
     }
 }

@@ -19,7 +19,7 @@ public class PlayerController : MonoBehaviour
     public bool IsFalling { get; private set; }
 
     private Rigidbody2D playerRigidbody;
-    private SpriteRenderer playerRenderer;
+    private Tint playerTint;
     private Vector2 spawnPosition;     // 시작 위치 (떨어지면 여기로 돌아온다)
     private Vector2 knockbackVelocity;
     private float knockbackTimer;
@@ -27,7 +27,7 @@ public class PlayerController : MonoBehaviour
     private void Awake()
     {
         playerRigidbody = GetComponent<Rigidbody2D>();
-        playerRenderer = GetComponent<SpriteRenderer>();
+        playerTint = GetComponent<Tint>();
 
         // 가만히 서 있어도 물리 검사(구덩이 트리거)가 계속 일어나도록 잠들지 않게 한다
         playerRigidbody.sleepMode = RigidbodySleepMode2D.NeverSleep;
@@ -156,12 +156,12 @@ public class PlayerController : MonoBehaviour
 
     private IEnumerator FlashRoutine()
     {
-        Color original = playerRenderer.color;
+        Color original = playerTint.Color;
         for (int i = 0; i < 3; i++)
         {
-            playerRenderer.color = new Color(1f, 0.3f, 0.3f, original.a);
+            playerTint.Color = new Color(1f, 0.3f, 0.3f, original.a);
             yield return new WaitForSeconds(0.08f);
-            playerRenderer.color = original;
+            playerTint.Color = original;
             yield return new WaitForSeconds(0.08f);
         }
     }

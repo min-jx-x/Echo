@@ -7,13 +7,13 @@ public class ShadowGate : MonoBehaviour
     public LinkedLight worldLight; // 이 문이 있는 세계의 조명
 
     private Collider2D gateCollider;
-    private SpriteRenderer gateRenderer;
+    private HeightAnimator gateHeight;
     private bool shouldBeClosed; // 닫혀야 하는 상태인지
 
     private void Awake()
     {
         gateCollider = GetComponent<Collider2D>();
-        gateRenderer = GetComponent<SpriteRenderer>();
+        gateHeight = GetComponent<HeightAnimator>();
     }
 
     private void Start()
@@ -69,9 +69,6 @@ public class ShadowGate : MonoBehaviour
     private void SetClosed(bool closed)
     {
         gateCollider.enabled = closed;
-
-        Color color = gateRenderer.color;
-        color.a = closed ? 1f : 0.2f;
-        gateRenderer.color = color;
+        gateHeight.SetRaised(closed, false);
     }
 }

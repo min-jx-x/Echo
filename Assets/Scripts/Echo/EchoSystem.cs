@@ -32,6 +32,10 @@ public class EchoSystem : MonoBehaviour
         public int bounces;     // 남은 반사 횟수
     }
 
+    // 점이 그려지는 높이: 바닥 위 / 벽의 중간쯤
+    private const float FloorDotHeight = 0.06f;
+    private const float WallDotHeight = 0.4f;
+
     private readonly List<Wave> waves = new List<Wave>();
     private readonly RaycastHit2D[] hitBuffer = new RaycastHit2D[8];
     private ParticleSystem particles;
@@ -103,7 +107,7 @@ public class EchoSystem : MonoBehaviour
         if (FindSolidHit(wave.position, wave.direction, step, out hit))
         {
             // 부딪힌 자리는 크고 오래 남는 점 → 벽의 윤곽이 드러난다
-            EmitDot(hit.point, ColorOfSolid(hit.collider), 0.18f, 1.6f);
+            EmitDot(hit.point, ColorOfSolid(hit.collider), 0.18f, 1.6f, WallDotHeight);
 
             wave.position = hit.point + hit.normal * 0.02f;               // 벽 안으로 파고들지 않게 살짝 띄운다
             wave.direction = Vector2.Reflect(wave.direction, hit.normal); // 입사각 = 반사각
@@ -119,7 +123,7 @@ public class EchoSystem : MonoBehaviour
         if (wave.travelled >= dotSpacing)
         {
             wave.travelled = 0f;
-            EmitDot(wave.position, ColorOfFloor(wave.position, wave.origin), 0.1f, 0.6f);
+            EmitDot(wave.position, ColorOfFloor(wave.position, wave.origin), 0.1f, 0.6f, FloorDotHeight);
         }
     }
 
@@ -156,7 +160,7 @@ public class EchoSystem : MonoBehaviour
 
         if (isDevice)
         {
-            Color color = solid.GetComponent<SpriteRenderer>().color;
+            Color color = solid.GetComponent<Tint>().Color;
             color.a = 1f;
             return color;
         }
@@ -195,7 +199,7 @@ public class EchoSystem : MonoBehaviour
             if (isSwitch || isOnBridge)
             {
                 hasDevice = true;
-                deviceColor = hit.GetComponent<SpriteRenderer>().color;
+                deviceColor = hit.GetComponent<Tint>().Color;
                 deviceColor.a = 1f;
             }
 
@@ -212,10 +216,11 @@ public class EchoSystem : MonoBehaviour
         return onPit ? pitColor : waveColor;
     }
 
-    private void EmitDot(Vector2 position, Color color, float size, float life)
+    // height: 바닥에서 얼마나 떠 있는지 (카메라 쪽이 -Z 이므로 음수 방향)
+    private void EmitDot(Vector2 position, Color color, float size, float life, float height)
     {
         ParticleSystem.EmitParams dot = new ParticleSystem.EmitParams();
-        dot.position = new Vector3(position.x, position.y, 0f);
+        dot.position = new Vector3(position.x, position.y, -height);
         dot.velocity = Vector3.zero;
         dot.startColor = color;
         dot.startSize = size;

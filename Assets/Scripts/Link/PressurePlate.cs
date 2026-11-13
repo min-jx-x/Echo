@@ -8,14 +8,14 @@ public class PressurePlate : MonoBehaviour
     public LinkedObject target;         // 발판이 조종하는 물체
     public bool pressedState = true;    // 밟고 있을 때 대상의 상태
 
-    private SpriteRenderer plateRenderer;
+    private Tint plateTint;
     private Color baseColor;
     private int count; // 발판 위에 있는 플레이어 수
 
     private void Awake()
     {
-        plateRenderer = GetComponent<SpriteRenderer>();
-        baseColor = plateRenderer.color;
+        plateTint = GetComponent<Tint>();
+        baseColor = plateTint.Color;
         UpdateColor();
     }
 
@@ -52,6 +52,6 @@ public class PressurePlate : MonoBehaviour
     // 눌려 있으면 밝게, 아니면 어둡게
     private void UpdateColor()
     {
-        plateRenderer.color = count > 0 ? baseColor : baseColor * 0.55f + new Color(0f, 0f, 0f, 0.45f);
+        plateTint.Color = count > 0 ? baseColor : baseColor * 0.45f + new Color(0f, 0f, 0f, 0.55f);
     }
 }

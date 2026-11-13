@@ -25,7 +25,7 @@ public class Ghost : MonoBehaviour
     public float dangerRange = 4f;      // 이 거리 안으로 들어오면 화면 가장자리가 어두워지기 시작
     public Vector2 roomHalfSize = new Vector2(4.2f, 5.2f); // 방 밖으로 밀려나지 않게 하는 범위
 
-    private SpriteRenderer ghostRenderer;
+    private Renderer[] ghostRenderers;
     private Rigidbody2D ghostRigidbody;
     private Vector2 roomCenter;
     private float elapsed;
@@ -39,7 +39,7 @@ public class Ghost : MonoBehaviour
 
     private void Awake()
     {
-        ghostRenderer = GetComponent<SpriteRenderer>();
+        ghostRenderers = GetComponentsInChildren<Renderer>(true);
         ghostRigidbody = GetComponent<Rigidbody2D>();
         roomCenter = transform.parent != null ? (Vector2)transform.parent.position : Vector2.zero;
         SetAlpha(0f);
@@ -155,10 +155,14 @@ public class Ghost : MonoBehaviour
         return point;
     }
 
+    // 3D 모델은 반투명 대신 "보임/숨김"으로 표현한다
+    // 사라지기 직전에는 깜빡여서 곧 안 보이게 된다는 걸 알려 준다
     private void SetAlpha(float alpha)
     {
-        Color color = ghostRenderer.color;
-        color.a = alpha;
-        ghostRenderer.color = color;
+        bool visible = alpha > 0.3f || (alpha > 0f && Mathf.Repeat(Time.time * 12f, 1f) > 0.5f);
+        foreach (Renderer ghostRenderer in ghostRenderers)
+        {
+            ghostRenderer.enabled = visible;
+        }
     }
 }

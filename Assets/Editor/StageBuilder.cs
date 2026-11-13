@@ -4,6 +4,7 @@ using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
@@ -13,7 +14,6 @@ using UnityEngine.UI;
 // (게임 실행에는 포함되지 않는 Editor 폴더의 스크립트)
 public static class StageBuilder
 {
-    private const string SpritePath = "Assets/Sprites/Square.png";
     private const string SceneFolder = "Assets/Scenes/";
 
     // 스테이지 순서 (빌드 목록에도 이 순서로 등록된다)
@@ -56,24 +56,19 @@ public static class StageBuilder
     private static readonly Color Yellow = new Color(1.00f, 0.90f, 0.35f);
     private static readonly Color GateColor = new Color(0.75f, 0.65f, 1.00f);
 
-    // 조명의 영향을 받는 스프라이트 재질 (URP 2D 기본 제공)
-    private const string LitMaterialPath = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/Sprite-Lit-Default.mat";
-
-    private static Sprite square;
-
-    // 에셋 원본 (내려받은 스프라이트 시트) 과 잘라낸 결과를 저장할 폴더
+    // 3D 표현 설정
+    // 게임 판정(이동, 충돌, 에코)은 XY 평면 위의 2D 물리로 하고, 화면에는 3D 모델과 3D 조명을 보여 준다
+    // 바닥은 z = 0 평면이고, 카메라 쪽(-Z)이 "위"다. 그래서 높이 h 인 물체는 z = 0 ~ -h 에 놓인다
     private const string ArtFolder = "Assets/Sprites/Generated/";
-    private const string GroundSheet = "Assets/Sprites/Ground Tiles.png";
-    private const string WallSheet = "Assets/Sprites/DungeonWalls.png";
-    private const string SlimeSheet = "Assets/Sprites/Slime-Sheet.png";
-    private const string ObjectSheet = "Assets/Sprites/Objects.png";
+    private const string MaterialFolder = "Assets/Materials/Generated/";
+    private const string LitMaterialPath = MaterialFolder + "BaseLit.mat";
+    private const string EchoMaterialPath = MaterialFolder + "EchoDot.mat";
+    private const string BloomProfilePath = "Assets/Settings/StageVolume.asset";
 
-    private static Sprite floorSprite;
-    private static Sprite[] floorDecorSprites;
-    private static Sprite wallHorizontalSprite;
-    private static Sprite wallVerticalSprite;
-    private static Sprite slimeSprite;
-    private static Sprite candleSprite;
+    private const float WallHeight = 0.8f;   // 벽, 문 높이
+    private const float CameraTilt = 32f;    // 카메라가 수직에서 기울어진 각도 (0 = 탑뷰, 클수록 쿼터뷰)
+    private const float CameraDistance = 19f;
+
     private static Material litMaterial;
     private static bool darkStage; // 지금 만드는 스테이지가 어둠을 쓰는 스테이지인지
     private static int blackWorldIndex = -1; // 빛이 전혀 없는 세계 (-1 = 없음). 출구·스위치도 빛나지 않는다
@@ -98,8 +93,7 @@ public static class StageBuilder
             return;
         }
 
-        square = GetSquareSprite();
-        PrepareArt();
+        litMaterial = GetLitMaterial();
 
         for (int i = 0; i < StageBuilders.Length; i++)
         {
@@ -317,8 +311,7 @@ public static class StageBuilder
         blackWorldIndex = parallel.index;
 
         // 내 세계만 방 전체를 밝힌다 (평행세계는 조명 없음)
-        Light2D roomLight = AddGlow(mine.root, "Room Light", Vector2.zero, Color.white, 10f, 1f);
-        roomLight.pointLightInnerRadius = 9f;
+        AddPlainRoomLight(mine);
 
         // ---------- 내 세계 ----------
         AddDivider(mine, 0.5f, -3.5f);
@@ -374,8 +367,7 @@ public static class StageBuilder
         World parallel = stage.worlds[1];
         blackWorldIndex = parallel.index;
 
-        Light2D roomLight = AddGlow(mine.root, "Room Light", Vector2.zero, Color.white, 10f, 1f);
-        roomLight.pointLightInnerRadius = 9f;
+        AddPlainRoomLight(mine);
 
         // ---------- 내 세계: 보이는 지그재그 미로 ----------
         AddWall(mine, "Maze Wall A", new Vector2(-1f, -2.5f), new Vector2(7f, 0.5f));  // 오른쪽에 틈
@@ -475,8 +467,9 @@ public static class StageBuilder
         public Transform root;
         public Camera camera;
         public PlayerController player;
-        public GameObject dimOverlay;
-        public Color tint;         // 이 세계의 바닥과 벽에 입히는 색 (내 세계 = 푸른빛, 평행세계 = 붉은 보랏빛)
+        public GameObject dimOverlay; // 조작 중이 아닐 때 화면을 덮는 UI
+        public Color tint;         // 이 세계의 벽 색 (내 세계 = 푸른빛, 평행세계 = 붉은 보랏빛)
+        public Color floorTint;    // 이 세계의 바닥 색
     }
 
     private class Stage
@@ -497,15 +490,32 @@ public static class StageBuilder
         string stageLabel = "Stage " + currentStageIndex;
         darkStage = dark;
         blackWorldIndex = -1;
-        square = GetSquareSprite();
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
         Stage stage = new Stage();
 
-        GameObject lightObject = new GameObject("Global Light 2D");
-        Light2D globalLight = lightObject.AddComponent<Light2D>();
-        globalLight.lightType = Light2D.LightType.Global;
-        globalLight.intensity = dark ? 0f : 1f;
+        // 환경광: 어두운 스테이지는 완전히 0, 밝은 스테이지는 약하게
+        RenderSettings.skybox = null;
+        RenderSettings.ambientMode = AmbientMode.Flat;
+        RenderSettings.ambientLight = dark ? Color.black : new Color(0.28f, 0.28f, 0.34f);
+
+        // 밝은 스테이지: 비스듬히 내리쬐는 방향광 하나로 두 세계를 함께 비춘다 (벽에 그림자가 생긴다)
+        if (!dark)
+        {
+            GameObject sunObject = new GameObject("Directional Light");
+            sunObject.transform.rotation = Quaternion.LookRotation(new Vector3(-0.35f, 0.5f, 1f).normalized, Vector3.up);
+            Light sun = sunObject.AddComponent<Light>();
+            sun.type = UnityEngine.LightType.Directional;
+            sun.color = new Color(1f, 0.95f, 0.88f);
+            sun.intensity = 1.1f;
+            sun.shadows = LightShadows.Soft;
+        }
+
+        // 빛 번짐(Bloom): 에코의 점, 출구 등 밝은 것이 은은하게 번져 보이게 한다
+        GameObject volumeObject = new GameObject("Post Process Volume");
+        Volume volume = volumeObject.AddComponent<Volume>();
+        volume.isGlobal = true;
+        volume.sharedProfile = GetVolumeProfile();
 
         GameObject managerObject = new GameObject("Game Manager");
         stage.gameManager = managerObject.AddComponent<GameManager>();
@@ -545,6 +555,12 @@ public static class StageBuilder
         // 추락 등 알림 문구 (평소에는 비어 있다)
         stage.gameManager.noticeText = CreateText(canvasTransform, "Notice Text", "",
             40, new Vector2(0.5f, 0.5f), new Vector2(0f, 200f), new Vector2(1400f, 60f), new Color(1f, 0.45f, 0.45f));
+
+        // 조작 중이 아닐 때 그 세계 화면을 어둡게 덮는 판 (화면 절반 크기의 UI)
+        foreach (World world in stage.worlds)
+        {
+            world.dimOverlay = CreateHalfScreenImage(canvasTransform, "Dim Overlay " + world.index, world.index, new Color(0f, 0f, 0f, 0.55f), null).gameObject;
+        }
 
         // 화면 가운데 구분선
         GameObject divider = new GameObject("Divider");
@@ -607,7 +623,7 @@ public static class StageBuilder
     //  공통: 세계와 부품 만들기
     // ======================================================================
 
-    // 세계 하나의 뼈대(카메라, 바깥 벽, 어둡게 덮는 판)를 만든다
+    // 세계 하나의 뼈대(카메라, 바닥, 바깥 벽)를 만든다
     private static World CreateWorld(int index, string worldName, Vector2 origin, Color backgroundColor)
     {
         World world = new World();
@@ -615,36 +631,31 @@ public static class StageBuilder
         world.root = new GameObject("World " + index + " (" + worldName + ")").transform;
         world.root.position = origin;
 
+        // 원근 카메라: 방 중심을 비스듬히 내려다본다 (탑뷰와 쿼터뷰의 중간)
         GameObject cameraObject = new GameObject("Camera " + index);
         cameraObject.transform.SetParent(world.root, false);
-        cameraObject.transform.localPosition = new Vector3(0f, 0f, -10f);
+        float tilt = CameraTilt * Mathf.Deg2Rad;
+        Vector3 lookTarget = new Vector3(0f, 0.4f, 0f);
+        cameraObject.transform.localPosition = lookTarget + new Vector3(0f, -Mathf.Sin(tilt), -Mathf.Cos(tilt)) * CameraDistance;
+        cameraObject.transform.LookAt(world.root.TransformPoint(lookTarget), Vector3.up);
+
         Camera camera = cameraObject.AddComponent<Camera>();
-        camera.orthographic = true;
-        camera.orthographicSize = 6.5f;
+        camera.orthographic = false;
+        camera.fieldOfView = 40f;
+        camera.nearClipPlane = 0.3f;
+        camera.farClipPlane = 60f;
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.backgroundColor = backgroundColor;
+        camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
         world.camera = camera;
 
-        world.tint = index == 0 ? new Color(0.80f, 0.90f, 1.00f) : new Color(1.00f, 0.78f, 0.92f);
+        world.tint = index == 0 ? new Color(0.55f, 0.62f, 0.80f) : new Color(0.72f, 0.52f, 0.75f);
+        world.floorTint = index == 0 ? new Color(0.22f, 0.25f, 0.33f) : new Color(0.29f, 0.20f, 0.31f);
 
-        // 방 바깥 배경 (조명을 받는 판. 어두운 세계에서는 바닥과 벽이 함께 검게 보인다)
-        CreateBox(world.root, "Backdrop", Vector2.zero, new Vector2(14f, 14f), backgroundColor, -11);
-
-        // 방 바닥: 바닥 타일을 9x11 칸에 반복해서 깐다
-        GameObject floor = CreateBox(world.root, "Floor", Vector2.zero, Vector2.one, world.tint, -10);
-        SpriteRenderer floorRenderer = floor.GetComponent<SpriteRenderer>();
-        floorRenderer.sprite = floorSprite;
-        floorRenderer.drawMode = SpriteDrawMode.Tiled;
-        floorRenderer.size = new Vector2(9f, 11f);
-
-        // 바닥 무늬(금, 돌)를 몇 칸에 흩뿌린다. 시드를 고정해 매번 같은 배치가 나온다 (무작위 요소 없음)
-        System.Random random = new System.Random(7 + index);
-        for (int i = 0; i < 8; i++)
-        {
-            Vector2 cell = new Vector2(random.Next(-4, 5), random.Next(-5, 6));
-            GameObject decor = CreateBox(world.root, "Floor Decor", cell, Vector2.one, world.tint, -9);
-            decor.GetComponent<SpriteRenderer>().sprite = floorDecorSprites[random.Next(floorDecorSprites.Length)];
-        }
+        // 바닥: 두께 0.1 판을 바닥 평면(z = 0) 바로 아래에 둔다
+        GameObject floor = CreateBox(world.root, "Floor", Vector2.zero, new Vector2(9.5f, 11.5f), world.floorTint, 0.1f);
+        Transform floorVisual = floor.transform.Find("Visual");
+        floorVisual.localPosition = new Vector3(0f, 0f, 0.05f);
 
         // 바깥 벽 (방 안쪽 크기: 가로 9, 세로 11)
         AddWall(world, "Wall Top", new Vector2(0f, 5.75f), new Vector2(10f, 0.5f));
@@ -652,37 +663,14 @@ public static class StageBuilder
         AddWall(world, "Wall Left", new Vector2(-4.75f, 0f), new Vector2(0.5f, 12f));
         AddWall(world, "Wall Right", new Vector2(4.75f, 0f), new Vector2(0.5f, 12f));
 
-        // 조작 중이 아닐 때 이 세계를 어둡게 덮는 판
-        world.dimOverlay = CreateBox(world.root, "Dim Overlay", Vector2.zero, new Vector2(14f, 14f), new Color(0f, 0f, 0f, 0.55f), 100);
-
         return world;
     }
 
-    // 벽: 충돌 크기는 그대로 두고, 보이는 모습만 벽 타일을 반복해서 그린다
-    // 가로 벽은 가로 타일을 옆으로, 세로 벽은 세로 타일을 위아래로 반복한다
+    // 벽: 높이 WallHeight 의 상자. 충돌은 바닥 평면의 2D 상자로 판정한다
     private static void AddWall(World world, string name, Vector2 localPosition, Vector2 size)
     {
-        GameObject wall = CreateBox(world.root, name, localPosition, Vector2.one, world.tint, 0);
-        SpriteRenderer wallRenderer = wall.GetComponent<SpriteRenderer>();
-        wallRenderer.drawMode = SpriteDrawMode.Tiled;
-
-        bool horizontal = size.x >= size.y;
-        if (horizontal)
-        {
-            wallRenderer.sprite = wallHorizontalSprite;
-            wallRenderer.size = new Vector2(size.x, 1f);
-            wall.transform.localScale = new Vector3(1f, size.y, 1f); // 타일 한 장 높이를 벽 두께로 줄인다
-        }
-        else
-        {
-            wallRenderer.sprite = wallVerticalSprite;
-            wallRenderer.size = new Vector2(1f, size.y);
-            wall.transform.localScale = new Vector3(size.x, 1f, 1f);
-        }
-
-        BoxCollider2D wallCollider = wall.AddComponent<BoxCollider2D>();
-        wallCollider.size = wallRenderer.size; // 스케일과 곱해져서 실제 크기 = size
-        wallCollider.offset = Vector2.zero;
+        GameObject wall = CreateBox(world.root, name, localPosition, size, world.tint, WallHeight);
+        wall.AddComponent<BoxCollider2D>();
     }
 
     // 방을 가로지르는 벽을 만들되, doorX 위치에 문 하나 크기의 틈을 남긴다
@@ -706,50 +694,58 @@ public static class StageBuilder
         }
     }
 
+    // 반전 문: 닫히면 솟아오르고 열리면 바닥으로 내려간다
     private static LinkedDoor AddDoor(World world, Vector2 localPosition, Color color, bool startsOpen)
     {
-        GameObject doorObject = CreateBox(world.root, "Linked Door", localPosition, new Vector2(DoorWidth, 0.5f), color, 1);
+        GameObject doorObject = CreateRisingBox(world.root, "Linked Door", localPosition, new Vector2(DoorWidth, 0.5f), color);
         doorObject.AddComponent<BoxCollider2D>();
         LinkedDoor door = doorObject.AddComponent<LinkedDoor>();
         door.startOn = startsOpen;
         return door;
     }
 
-    // 방 전체를 비추는 조명을 만든다 (반전 연결 대상)
+    // 방 전체를 비추는 조명 (반전 연결 대상)
     private static LinkedLight AddRoomLight(World world, bool startsOn)
     {
-        Light2D roomLight = AddGlow(world.root, "Room Light", Vector2.zero, Color.white, 10f, startsOn ? 1f : 0f);
-        roomLight.pointLightInnerRadius = 9f;
-
+        Light roomLight = AddPlainRoomLight(world);
         LinkedLight linkedLight = roomLight.gameObject.AddComponent<LinkedLight>();
         linkedLight.roomLight = roomLight;
+        linkedLight.brightIntensity = roomLight.intensity;
+        linkedLight.fadeSpeed = roomLight.intensity * 4f; // 약 0.25초 만에 켜지고 꺼진다
         linkedLight.startOn = startsOn;
+        roomLight.intensity = startsOn ? roomLight.intensity : 0f;
         return linkedLight;
+    }
+
+    // 방 위 높은 곳에서 방 전체를 비추는 점 조명 (어두운 스테이지에서 밝은 세계용)
+    private static Light AddPlainRoomLight(World world)
+    {
+        return AddGlow(world.root, "Room Light", Vector2.zero, 8f, new Color(1f, 0.96f, 0.9f), 26f, 70f);
     }
 
     // 자기 세계가 밝으면 닫히고 어두우면 열리는 문
     private static void AddShadowGate(World world, Vector2 localPosition, LinkedLight worldLight)
     {
-        GameObject gateObject = CreateBox(world.root, "Shadow Gate", localPosition, new Vector2(DoorWidth, 0.5f), GateColor, 1);
+        GameObject gateObject = CreateRisingBox(world.root, "Shadow Gate", localPosition, new Vector2(DoorWidth, 0.5f), GateColor);
         gateObject.AddComponent<BoxCollider2D>();
         ShadowGate gate = gateObject.AddComponent<ShadowGate>();
         gate.worldLight = worldLight;
     }
 
-    // 주변만 비추는 작은 점 조명
-    private static Light2D AddGlow(Transform parent, string name, Vector2 localPosition, Color color, float radius, float intensity)
+    // 주변을 비추는 점 조명. height 만큼 바닥 위(카메라 쪽)에 띄운다
+    // URP 의 점 조명은 거리의 제곱에 반비례해 어두워지므로, 높이 띄울수록 intensity 를 크게 줘야 한다
+    private static Light AddGlow(Transform parent, string name, Vector2 localPosition, float height, Color color, float range, float intensity)
     {
         GameObject glowObject = new GameObject(name);
         glowObject.transform.SetParent(parent, false);
-        glowObject.transform.localPosition = localPosition;
+        glowObject.transform.localPosition = new Vector3(localPosition.x, localPosition.y, -height);
 
-        Light2D glow = glowObject.AddComponent<Light2D>();
-        glow.lightType = Light2D.LightType.Point;
+        Light glow = glowObject.AddComponent<Light>();
+        glow.type = UnityEngine.LightType.Point;
         glow.color = color;
+        glow.range = range;
         glow.intensity = intensity;
-        glow.pointLightInnerRadius = 0f;
-        glow.pointLightOuterRadius = radius;
-        glow.targetSortingLayers = SortingLayer.layers.Select(layer => layer.id).ToArray(); // 모든 레이어를 비춘다
+        glow.shadows = LightShadows.None; // 실습실 PC 부담을 줄이기 위해 점 조명 그림자는 끈다
         return glow;
     }
 
@@ -787,8 +783,7 @@ public static class StageBuilder
         fade.color = new ParticleSystem.MinMaxGradient(gradient);
 
         ParticleSystemRenderer particleRenderer = echoObject.GetComponent<ParticleSystemRenderer>();
-        particleRenderer.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(ParticleMaterialPath); // 조명 영향 없음
-        particleRenderer.sortingOrder = 50; // 바닥·벽보다 위, 조작 중이 아닐 때 덮는 판보다 아래
+        particleRenderer.sharedMaterial = GetEchoMaterial(); // 조명 영향 없음 + 밝게 빛나서 Bloom 으로 번진다
 
         return echoObject.AddComponent<EchoSystem>();
     }
@@ -796,8 +791,11 @@ public static class StageBuilder
     // 귀신 (haunted 세계에 있고, echoWorld 의 음파에만 드러난다)
     private static Ghost AddGhost(Stage stage, World haunted, World echoWorld, Vector2 localPosition)
     {
-        GameObject ghostObject = CreateBox(haunted.root, "Ghost", localPosition, new Vector2(1.2f, 1.2f), new Color(0.25f, 0.05f, 0.35f), 6);
-        ghostObject.GetComponent<SpriteRenderer>().sprite = slimeSprite; // 임시 모습: 검보라색 그림자 슬라임
+        GameObject ghostObject = new GameObject("Ghost");
+        ghostObject.transform.SetParent(haunted.root, false);
+        ghostObject.transform.localPosition = localPosition;
+        CreateCapsuleVisual(ghostObject.transform, 0.8f, 1.2f, 0.25f); // 임시 모습: 바닥에서 살짝 떠 있는 검보라색 형체
+        ghostObject.AddComponent<Tint>().Color = new Color(0.35f, 0.08f, 0.50f);
 
         Rigidbody2D ghostRigidbody = ghostObject.AddComponent<Rigidbody2D>();
         ghostRigidbody.bodyType = RigidbodyType2D.Kinematic; // 벽에 막히지 않는다
@@ -818,29 +816,88 @@ public static class StageBuilder
         ghost.target = haunted.player;
         ghost.echoProxy = proxyObject.transform;
         ghost.proxyOffset = echoWorld.root.position - haunted.root.position;
-        ghost.dangerVignette = AddDangerVignette(stage, haunted.index);
+        ghost.dangerVignette = CreateHalfScreenImage(stage.canvas, "Danger Vignette", haunted.index, new Color(0.08f, 0f, 0.12f, 0f), GetVignetteSprite());
         proxyObject.AddComponent<GhostEcho>().ghost = ghost;
         return ghost;
     }
 
-    // 한쪽 화면 가장자리를 어둡게 덮는 UI 이미지 (평소에는 투명, 귀신이 가까우면 진해진다)
-    private static Image AddDangerVignette(Stage stage, int worldIndex)
+    // 한쪽 세계의 화면 절반을 덮는 UI 이미지 (조작 중이 아닐 때 어둡게 덮는 판, 귀신 경고 등)
+    // 다른 글자보다 뒤에 그려지도록 맨 앞 순서로 넣는다
+    private static Image CreateHalfScreenImage(Transform canvas, string name, int worldIndex, Color color, Sprite sprite)
     {
-        GameObject vignetteObject = new GameObject("Danger Vignette");
-        vignetteObject.transform.SetParent(stage.canvas, false);
-        vignetteObject.transform.SetSiblingIndex(0); // 다른 글자보다 뒤에 그린다
+        GameObject imageObject = new GameObject(name);
+        imageObject.transform.SetParent(canvas, false);
+        imageObject.transform.SetSiblingIndex(0);
 
-        Image image = vignetteObject.AddComponent<Image>();
-        image.sprite = GetVignetteSprite();
-        image.color = new Color(0.08f, 0f, 0.12f, 0f);
+        Image image = imageObject.AddComponent<Image>();
+        image.sprite = sprite;
+        image.color = color;
         image.raycastTarget = false;
 
-        RectTransform rect = vignetteObject.GetComponent<RectTransform>();
+        RectTransform rect = imageObject.GetComponent<RectTransform>();
         rect.anchorMin = new Vector2(worldIndex == 0 ? 0f : 0.5f, 0f);
         rect.anchorMax = new Vector2(worldIndex == 0 ? 0.5f : 1f, 1f);
         rect.offsetMin = Vector2.zero;
         rect.offsetMax = Vector2.zero;
         return image;
+    }
+
+    // 모든 3D 상자가 같이 쓰는 기본 머티리얼 (색은 Tint 가 물체마다 입힌다)
+    private static Material GetLitMaterial()
+    {
+        Material material = AssetDatabase.LoadAssetAtPath<Material>(LitMaterialPath);
+        if (material != null)
+        {
+            return material;
+        }
+
+        Directory.CreateDirectory(MaterialFolder);
+        material = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+        material.SetFloat("_Smoothness", 0.15f);
+        AssetDatabase.CreateAsset(material, LitMaterialPath);
+        return material;
+    }
+
+    // 에코 점 머티리얼: URP 기본 파티클(조명 영향 없음)을 복사해서 색을 1보다 밝게(HDR) 올린다 → Bloom 으로 번진다
+    private static Material GetEchoMaterial()
+    {
+        Material material = AssetDatabase.LoadAssetAtPath<Material>(EchoMaterialPath);
+        if (material != null)
+        {
+            return material;
+        }
+
+        Directory.CreateDirectory(MaterialFolder);
+        AssetDatabase.CopyAsset(ParticleMaterialPath, EchoMaterialPath);
+        material = AssetDatabase.LoadAssetAtPath<Material>(EchoMaterialPath);
+        material.SetColor("_BaseColor", new Color(3f, 3f, 3f, 1f));
+        EditorUtility.SetDirty(material);
+        AssetDatabase.SaveAssets();
+        return material;
+    }
+
+    // 포스트 프로세싱 설정 (Bloom: 밝은 곳이 번져 보이는 효과)
+    private static VolumeProfile GetVolumeProfile()
+    {
+        VolumeProfile profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(BloomProfilePath);
+        if (profile != null)
+        {
+            return profile;
+        }
+
+        profile = ScriptableObject.CreateInstance<VolumeProfile>();
+        AssetDatabase.CreateAsset(profile, BloomProfilePath);
+
+        Bloom bloom = profile.Add<Bloom>(true);
+        bloom.name = "Bloom";
+        bloom.threshold.Override(1f);
+        bloom.intensity.Override(1.5f);
+        bloom.scatter.Override(0.65f);
+        AssetDatabase.AddObjectToAsset(bloom, profile);
+
+        EditorUtility.SetDirty(profile);
+        AssetDatabase.SaveAssets();
+        return profile;
     }
 
     // 가운데는 투명하고 가장자리로 갈수록 불투명한 흰색 그림 (색은 Image 가 입힌다)
@@ -881,10 +938,10 @@ public static class StageBuilder
         return AssetDatabase.LoadAssetAtPath<Sprite>(path);
     }
 
-    // 구덩이 (빠지면 시작점으로)
+    // 구덩이 (빠지면 시작점으로). 바닥 위에 아주 얇게 깔린 검은 판
     private static void AddPit(World world, Vector2 localPosition, Vector2 size)
     {
-        GameObject pitObject = CreateBox(world.root, "Pit", localPosition, size, new Color(0.03f, 0.03f, 0.06f), -8);
+        GameObject pitObject = CreateBox(world.root, "Pit", localPosition, size, new Color(0.02f, 0.02f, 0.04f), 0.01f);
         BoxCollider2D pitCollider = pitObject.AddComponent<BoxCollider2D>();
         pitCollider.isTrigger = true;
         pitObject.AddComponent<Pit>();
@@ -893,7 +950,7 @@ public static class StageBuilder
     // 구덩이 위의 다리 (반전 연결 대상). 콜라이더는 "여기 다리가 있다"는 판정용 트리거
     private static LinkedBridge AddBridge(World world, Vector2 localPosition, Vector2 size, Color color, bool startsOn)
     {
-        GameObject bridgeObject = CreateBox(world.root, "Linked Bridge", localPosition, size, color, -7);
+        GameObject bridgeObject = CreateBox(world.root, "Linked Bridge", localPosition, size, color, 0.08f);
         BoxCollider2D bridgeCollider = bridgeObject.AddComponent<BoxCollider2D>();
         bridgeCollider.isTrigger = true;
         LinkedBridge bridge = bridgeObject.AddComponent<LinkedBridge>();
@@ -904,7 +961,7 @@ public static class StageBuilder
     // 발판 (올라가 있는 동안 target 을 켠다)
     private static void AddPlate(World world, Vector2 localPosition, Color color, LinkedObject target)
     {
-        GameObject plateObject = CreateBox(world.root, "Pressure Plate", localPosition, new Vector2(1f, 1f), color, -7);
+        GameObject plateObject = CreateBox(world.root, "Pressure Plate", localPosition, new Vector2(1f, 1f), color, 0.08f);
         BoxCollider2D plateCollider = plateObject.AddComponent<BoxCollider2D>();
         plateCollider.isTrigger = true;
         PressurePlate plate = plateObject.AddComponent<PressurePlate>();
@@ -915,7 +972,7 @@ public static class StageBuilder
     // 금고 문 (출구 앞을 막는다. SafeLock 이 열어 준다)
     private static SafeGate AddSafeGate(World world, Vector2 localPosition)
     {
-        GameObject gateObject = CreateBox(world.root, "Safe Gate", localPosition, new Vector2(DoorWidth, 0.5f), Yellow, 1);
+        GameObject gateObject = CreateRisingBox(world.root, "Safe Gate", localPosition, new Vector2(DoorWidth, 0.5f), Yellow);
         gateObject.AddComponent<BoxCollider2D>();
         return gateObject.AddComponent<SafeGate>();
     }
@@ -924,13 +981,13 @@ public static class StageBuilder
     private static DigitDial AddDial(World world, Vector2 localPosition, int correctDigit)
     {
         Vector2 size = new Vector2(1f, 1.3f);
-        GameObject dialObject = CreateBox(world.root, "Digit Dial", localPosition, size, new Color(0.22f, 0.27f, 0.38f), 1);
+        GameObject dialObject = CreateBox(world.root, "Digit Dial", localPosition, size, new Color(0.22f, 0.27f, 0.38f), 0.3f);
         BoxCollider2D dialCollider = dialObject.AddComponent<BoxCollider2D>();
         dialCollider.isTrigger = true;
 
         DigitDial dial = dialObject.AddComponent<DigitDial>();
         dial.correctDigit = correctDigit;
-        dial.digitText = AddWorldText(world.root, "Dial Text", "0", localPosition, size, 90, Color.white);
+        dial.digitText = AddWorldText(world.root, "Dial Text", "0", localPosition, size, 90, Color.white, 0.31f);
         return dial;
     }
 
@@ -938,22 +995,22 @@ public static class StageBuilder
     private static LinkedPanel AddHintPanel(World world, Vector2 localPosition, string secret, bool startsOn)
     {
         Vector2 size = new Vector2(6f, 1.4f);
-        GameObject panelObject = CreateBox(world.root, "Hint Panel", localPosition, size, new Color(0.08f, 0.10f, 0.16f), 1);
+        GameObject panelObject = CreateBox(world.root, "Hint Panel", localPosition, size, new Color(0.08f, 0.10f, 0.16f), 0.15f);
 
         LinkedPanel panel = panelObject.AddComponent<LinkedPanel>();
         panel.startOn = startsOn;
         panel.shownText = string.Join(" ", secret.Select(c => c.ToString()).ToArray());
         panel.hiddenText = "?  ?  ?  ?";
-        panel.label = AddWorldText(world.root, "Hint Text", panel.hiddenText, localPosition, size, 100, Yellow);
+        panel.label = AddWorldText(world.root, "Hint Text", panel.hiddenText, localPosition, size, 100, Yellow, 0.16f);
         return panel;
     }
 
-    // 월드 공간에 놓이는 글자 (캔버스 크기 100픽셀 = 1유닛)
-    private static Text AddWorldText(Transform parent, string name, string content, Vector2 localPosition, Vector2 size, int fontSize, Color color)
+    // 월드 공간에 놓이는 글자 (캔버스 크기 100픽셀 = 1유닛). lift 만큼 바닥 위(카메라 쪽)에 띄운다
+    private static Text AddWorldText(Transform parent, string name, string content, Vector2 localPosition, Vector2 size, int fontSize, Color color, float lift)
     {
         GameObject canvasObject = new GameObject(name);
         canvasObject.transform.SetParent(parent, false);
-        canvasObject.transform.localPosition = localPosition;
+        canvasObject.transform.localPosition = new Vector3(localPosition.x, localPosition.y, -lift);
         canvasObject.transform.localScale = new Vector3(0.01f, 0.01f, 1f);
 
         Canvas canvas = canvasObject.AddComponent<Canvas>();
@@ -988,10 +1045,10 @@ public static class StageBuilder
         b.pair = a;
     }
 
+    // 스위치: 작은 받침대. 대상의 상태에 따라 밝아지거나 어두워진다
     private static void AddSwitch(World world, Vector2 localPosition, Color color, LinkedObject target)
     {
-        GameObject switchObject = CreateBox(world.root, "Link Switch", localPosition, new Vector2(1f, 1f), color, 1);
-        switchObject.GetComponent<SpriteRenderer>().sprite = candleSprite; // 흰 촛대에 스위치 색을 입힌다
+        GameObject switchObject = CreateBox(world.root, "Link Switch", localPosition, new Vector2(0.6f, 0.6f), color, 0.6f);
         BoxCollider2D switchCollider = switchObject.AddComponent<BoxCollider2D>();
         switchCollider.isTrigger = true;
         LinkSwitch linkSwitch = switchObject.AddComponent<LinkSwitch>();
@@ -1000,79 +1057,100 @@ public static class StageBuilder
         // 어두운 스테이지에서는 스위치 위치를 알 수 있게 약하게 빛난다 (완전 암흑 세계는 제외)
         if (darkStage && world.index != blackWorldIndex)
         {
-            AddGlow(world.root, "Switch Glow", localPosition, color, 1.2f, 0.8f);
+            AddGlow(world.root, "Switch Glow", localPosition, 1.2f, color, 2.5f, 2f);
         }
     }
 
+    // 출구: 바닥의 초록 판 + 초록 빛
     private static void AddExit(World world, Vector2 localPosition)
     {
-        GameObject exitObject = CreateBox(world.root, "Exit", localPosition, new Vector2(2f, 1.5f), new Color(0.3f, 0.9f, 0.45f, 0.8f), 0);
+        GameObject exitObject = CreateBox(world.root, "Exit", localPosition, new Vector2(2f, 1.5f), new Color(0.3f, 0.95f, 0.5f), 0.04f);
         BoxCollider2D exitCollider = exitObject.AddComponent<BoxCollider2D>();
         exitCollider.isTrigger = true;
         ExitZone exitZone = exitObject.AddComponent<ExitZone>();
         exitZone.worldIndex = world.index;
 
-        // 어두운 스테이지에서는 출구가 어둠 속에서도 빛난다 (완전 암흑 세계는 제외)
-        if (darkStage && world.index != blackWorldIndex)
+        // 완전 암흑 세계의 출구는 빛나지 않는다 (에코로만 찾을 수 있다)
+        if (world.index != blackWorldIndex)
         {
-            AddGlow(world.root, "Exit Glow", localPosition, new Color(0.4f, 1f, 0.55f), 1.6f, 0.9f);
+            AddGlow(world.root, "Exit Glow", localPosition, 1f, new Color(0.4f, 1f, 0.55f), 3f, darkStage ? 2.5f : 1.2f);
         }
     }
 
+    // 플레이어: 2D 판정(리지드바디, 콜라이더)은 루트에, 보이는 캡슐은 자식에
     private static void AddPlayer(World world, Vector2 localPosition)
     {
-        // 내 세계의 나 = 원래 색 슬라임 / 평행세계의 나 = 보랏빛으로 물든 슬라임
-        Color color = world.index == 0 ? Color.white : new Color(1.00f, 0.72f, 1.00f);
-        GameObject playerObject = CreateBox(world.root, "Player " + world.index, localPosition, new Vector2(1.1f, 1.1f), color, 5);
-        playerObject.GetComponent<SpriteRenderer>().sprite = slimeSprite;
+        GameObject playerObject = new GameObject("Player " + world.index);
+        playerObject.transform.SetParent(world.root, false);
+        playerObject.transform.localPosition = localPosition;
+        CreateCapsuleVisual(playerObject.transform, 0.7f, 1f, 0f);
+
+        // 내 세계의 나 = 하늘색 / 평행세계의 나 = 분홍빛 (화면 위 이름표 색과 같다)
+        playerObject.AddComponent<Tint>().Color = world.index == 0 ? MineColor : ParallelColor;
+
         Rigidbody2D playerRigidbody = playerObject.AddComponent<Rigidbody2D>();
         playerRigidbody.gravityScale = 0f;
         playerRigidbody.freezeRotation = true;
         playerRigidbody.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         playerRigidbody.interpolation = RigidbodyInterpolation2D.Interpolate;
-        // 충돌 범위는 그림의 몸통 부분만 (스케일 1.1 을 곱하면 약 0.8 x 0.66)
         BoxCollider2D playerCollider = playerObject.AddComponent<BoxCollider2D>();
-        playerCollider.size = new Vector2(0.72f, 0.6f);
-        playerCollider.offset = new Vector2(0f, -0.08f);
+        playerCollider.size = new Vector2(0.75f, 0.62f);
+
         PlayerController player = playerObject.AddComponent<PlayerController>();
         player.worldIndex = world.index;
         world.player = player;
 
-        // 어두운 스테이지에서는 플레이어 주변만 살짝 보인다 (완전 암흑 세계에서는 자기 몸만 겨우 보인다)
+        // 어두운 스테이지에서는 플레이어 주변만 살짝 보인다 (완전 암흑 세계에서는 발밑만 겨우 보인다)
         if (darkStage)
         {
             bool black = world.index == blackWorldIndex;
-            AddGlow(playerObject.transform, "Player Glow", Vector2.zero, Color.white, black ? 0.7f : 1.8f, black ? 0.7f : 0.9f);
+            AddGlow(playerObject.transform, "Player Glow", Vector2.zero, 1.2f, Color.white, black ? 1.6f : 3.5f, black ? 0.8f : 3f);
         }
     }
 
-    // 네모 스프라이트 하나를 만들어 위치·크기·색을 지정한다
-    private static GameObject CreateBox(Transform parent, string name, Vector2 localPosition, Vector2 size, Color color, int sortingOrder)
+    // 바닥 평면 위에 높이 height 인 상자를 만든다
+    // 루트: 바닥 평면에서의 위치와 크기(x, y)를 가진다. 2D 콜라이더는 여기에 붙인다 (크기 1 x 1 이 스케일과 곱해짐)
+    // 자식 "Visual": 실제로 보이는 3D 상자. 3D 콜라이더는 지운다 (판정은 2D 로만 한다)
+    private static GameObject CreateBox(Transform parent, string name, Vector2 localPosition, Vector2 size, Color color, float height)
     {
         GameObject box = new GameObject(name);
         box.transform.SetParent(parent, false);
         box.transform.localPosition = localPosition;
         box.transform.localScale = new Vector3(size.x, size.y, 1f);
 
-        SpriteRenderer spriteRenderer = box.AddComponent<SpriteRenderer>();
-        spriteRenderer.sprite = square;
-        spriteRenderer.color = color;
-        spriteRenderer.sortingOrder = sortingOrder;
+        GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        visual.name = "Visual";
+        Object.DestroyImmediate(visual.GetComponent<Collider>());
+        visual.transform.SetParent(box.transform, false);
+        visual.transform.localScale = new Vector3(1f, 1f, height);
+        visual.transform.localPosition = new Vector3(0f, 0f, -height / 2f);
+        visual.GetComponent<MeshRenderer>().sharedMaterial = litMaterial;
 
-        // 조명의 영향을 받도록 Lit 재질을 지정한다
-        if (litMaterial == null)
-        {
-            litMaterial = AssetDatabase.LoadAssetAtPath<Material>(LitMaterialPath);
-            if (litMaterial == null)
-            {
-                Debug.LogWarning("Sprite-Lit-Default 재질을 찾지 못했습니다. 어둠 표현이 동작하지 않을 수 있습니다.");
-            }
-        }
-        if (litMaterial != null)
-        {
-            spriteRenderer.sharedMaterial = litMaterial;
-        }
+        box.AddComponent<Tint>().Color = color;
         return box;
+    }
+
+    // 솟았다 내려가는 상자 (문, 그림자 문, 금고 문)
+    private static GameObject CreateRisingBox(Transform parent, string name, Vector2 localPosition, Vector2 size, Color color)
+    {
+        GameObject box = CreateBox(parent, name, localPosition, size, color, WallHeight);
+        HeightAnimator height = box.AddComponent<HeightAnimator>();
+        height.visual = box.transform.Find("Visual");
+        height.fullHeight = WallHeight;
+        return box;
+    }
+
+    // 세워진 캡슐 모양 (플레이어, 귀신). lift 만큼 바닥에서 떠 있다
+    private static void CreateCapsuleVisual(Transform parent, float diameter, float height, float lift)
+    {
+        GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+        visual.name = "Visual";
+        Object.DestroyImmediate(visual.GetComponent<Collider>());
+        visual.transform.SetParent(parent, false);
+        visual.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f); // 캡슐의 긴 축(Y)을 카메라 쪽(-Z)으로 세운다
+        visual.transform.localScale = new Vector3(diameter, height / 2f, diameter); // 기본 캡슐 높이는 2
+        visual.transform.localPosition = new Vector3(0f, 0f, -(height / 2f + lift));
+        visual.GetComponent<MeshRenderer>().sharedMaterial = litMaterial;
     }
 
     private static Text CreateText(Transform parent, string name, string content, int fontSize,
@@ -1098,124 +1176,6 @@ public static class StageBuilder
         rect.anchoredPosition = anchoredPosition;
         rect.sizeDelta = size;
         return text;
-    }
-
-    // 1x1 크기의 흰색 네모 스프라이트를 준비한다 (없으면 새로 만든다)
-    // 가져오기 설정이 바뀌어 있으면(예: 여러 스프라이트를 한꺼번에 PPU 16 으로 바꾼 경우) 다시 맞춘다
-    private static Sprite GetSquareSprite()
-    {
-        if (File.Exists(SpritePath))
-        {
-            SetupSpriteImport(SpritePath, 4f);
-            return AssetDatabase.LoadAssetAtPath<Sprite>(SpritePath);
-        }
-
-        Directory.CreateDirectory("Assets/Sprites");
-
-        Texture2D texture = new Texture2D(4, 4, TextureFormat.RGBA32, false);
-        Color[] pixels = new Color[16];
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            pixels[i] = Color.white;
-        }
-        texture.SetPixels(pixels);
-        texture.Apply();
-        File.WriteAllBytes(SpritePath, texture.EncodeToPNG());
-        Object.DestroyImmediate(texture);
-
-        AssetDatabase.ImportAsset(SpritePath, ImportAssetOptions.ForceUpdate);
-
-        TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(SpritePath);
-        importer.textureType = TextureImporterType.Sprite;
-        importer.spriteImportMode = SpriteImportMode.Single;
-        importer.spritePixelsPerUnit = 4f; // 4픽셀 = 1유닛 → 스케일 1이 1x1 크기
-        importer.filterMode = FilterMode.Point;
-        importer.mipmapEnabled = false;
-        importer.SaveAndReimport();
-
-        return AssetDatabase.LoadAssetAtPath<Sprite>(SpritePath);
-    }
-
-    // 내려받은 스프라이트 시트에서 필요한 칸만 잘라 Generated 폴더에 따로 저장한다
-    // 원본 시트의 가져오기 설정은 건드리지 않는다
-    private static void PrepareArt()
-    {
-        floorSprite = CropSprite(GroundSheet, 0, 0, 16, 16, "Floor");
-        floorDecorSprites = new[]
-        {
-            CropSprite(GroundSheet, 16, 96, 16, 16, "FloorCrack"),
-            CropSprite(GroundSheet, 2, 110, 16, 16, "FloorStones"),
-            CropSprite(GroundSheet, 48, 104, 16, 16, "FloorBricks"),
-        };
-        wallHorizontalSprite = CropSprite(WallSheet, 80, 5, 16, 16, "WallHorizontal");
-        wallVerticalSprite = CropSprite(WallSheet, 1, 40, 16, 16, "WallVertical");
-        slimeSprite = CropSprite(SlimeSheet, 0, 0, 32, 32, "Slime");
-        candleSprite = CropSprite(ObjectSheet, 102, 34, 20, 20, "Candle");
-    }
-
-    // 원본 그림의 (x, y) 에서 w x h 픽셀을 잘라 새 PNG 로 저장하고 스프라이트로 불러온다
-    // (x, y) 는 그림판처럼 왼쪽 위가 기준. 잘라낸 그림은 가로 w 픽셀이 1유닛이 되도록 설정한다
-    // 원본이 없으면 경고를 남기고 흰 네모를 대신 쓴다
-    private static Sprite CropSprite(string sourcePath, int x, int y, int w, int h, string name)
-    {
-        if (!File.Exists(sourcePath))
-        {
-            Debug.LogWarning("에셋 원본을 찾지 못했습니다: " + sourcePath + " (흰 네모로 대신합니다)");
-            return square;
-        }
-
-        Texture2D source = new Texture2D(2, 2);
-        source.LoadImage(File.ReadAllBytes(sourcePath));
-
-        // Texture2D 는 왼쪽 아래가 (0, 0) 이므로 세로 좌표를 뒤집는다
-        Color[] pixels = source.GetPixels(x, source.height - y - h, w, h);
-        Texture2D cropped = new Texture2D(w, h, TextureFormat.RGBA32, false);
-        cropped.SetPixels(pixels);
-        cropped.Apply();
-
-        Directory.CreateDirectory(ArtFolder);
-        string outputPath = ArtFolder + name + ".png";
-        File.WriteAllBytes(outputPath, cropped.EncodeToPNG());
-        Object.DestroyImmediate(source);
-        Object.DestroyImmediate(cropped);
-
-        AssetDatabase.ImportAsset(outputPath, ImportAssetOptions.ForceUpdate);
-        SetupSpriteImport(outputPath, w);
-        return AssetDatabase.LoadAssetAtPath<Sprite>(outputPath);
-    }
-
-    // 픽셀 아트용 스프라이트 가져오기 설정 (한 장짜리, 흐림 없음, 압축 없음, 반복 그리기 가능)
-    private static void SetupSpriteImport(string path, float pixelsPerUnit)
-    {
-        TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(path);
-
-        TextureImporterSettings settings = new TextureImporterSettings();
-        importer.ReadTextureSettings(settings);
-
-        // 이미 올바르게 설정되어 있으면 다시 가져오지 않는다 (시간 절약)
-        bool alreadyOk = importer.textureType == TextureImporterType.Sprite
-            && importer.spriteImportMode == SpriteImportMode.Single
-            && Mathf.Approximately(importer.spritePixelsPerUnit, pixelsPerUnit)
-            && importer.filterMode == FilterMode.Point
-            && settings.spriteMeshType == SpriteMeshType.FullRect;
-        if (alreadyOk)
-        {
-            return;
-        }
-
-        importer.textureType = TextureImporterType.Sprite;
-        importer.spriteImportMode = SpriteImportMode.Single;
-        importer.spritePixelsPerUnit = pixelsPerUnit;
-        importer.filterMode = FilterMode.Point;
-        importer.mipmapEnabled = false;
-        importer.textureCompression = TextureImporterCompression.Uncompressed;
-
-        // Tiled 그리기 모드는 메시 타입이 Full Rect 여야 한다
-        importer.ReadTextureSettings(settings);
-        settings.spriteMeshType = SpriteMeshType.FullRect;
-        importer.SetTextureSettings(settings);
-
-        importer.SaveAndReimport();
     }
 
     // 빌드 목록을 "스테이지 순서대로 + 그 밖의 기존 씬" 으로 정리한다
