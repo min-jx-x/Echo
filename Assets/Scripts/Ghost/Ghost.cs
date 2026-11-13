@@ -14,6 +14,7 @@ public class Ghost : MonoBehaviour
     public Transform echoProxy;         // 평행세계 쪽 울림. 귀신과 같은 상대 위치를 따라다닌다
     public Vector3 proxyOffset;         // 두 세계 사이의 거리 (평행세계 원점 - 내 세계 원점)
     public Image dangerVignette;        // 내 화면 가장자리를 어둡게 하는 이미지
+    public GlitchOverlay glitch;        // 가까울수록 화면 글리치가 잦아진다
 
     public float speed = 0.9f;          // 이동 속력 (플레이어는 5)
     public float startDelay = 2f;       // 시작 후 움직이기 전까지 기다리는 시간
@@ -65,6 +66,11 @@ public class Ghost : MonoBehaviour
             Color color = dangerVignette.color;
             color.a = danger * 0.9f;
             dangerVignette.color = color;
+
+            if (glitch != null)
+            {
+                glitch.dangerLevel = danger;
+            }
         }
     }
 
@@ -140,7 +146,7 @@ public class Ghost : MonoBehaviour
 
         if (other.GetComponent<PlayerController>() == target)
         {
-            GameManager.instance.GameOver("귀신에게 잡혔다...");
+            GameManager.instance.GameOver("과거의 나에게 붙잡혔다.  프로세스가 종료되었습니다.");
         }
     }
 

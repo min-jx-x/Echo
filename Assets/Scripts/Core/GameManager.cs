@@ -103,6 +103,12 @@ public class GameManager : MonoBehaviour
 
         isGameOver = true;
         ShowNotice(message);
+
+        // 시스템이 강제 종료되는 느낌: 큰 글리치
+        if (GlitchOverlay.instance != null)
+        {
+            GlitchOverlay.instance.Burst(1.5f, 1f);
+        }
         StartCoroutine(RestartRoutine());
     }
 

@@ -33,6 +33,35 @@ public static class StageBuilder
 
     private static int currentStageIndex; // 지금 만들고 있는 스테이지 번호
 
+    private const string TitleSceneName = "Title";
+    private const string EndingSceneName = "Ending";
+
+    // ---------- 이야기 (컨셉: 새벽 실습실의 무한 루프) ----------
+    private static readonly string[] IntroLines =
+    {
+        "새벽 3시. 컴퓨터게임 실습실.",
+        "기말 과제로 만들던 던전 게임.\n마지막 빌드 버튼을 눌렀다.",
+        "[ERROR] Infinite loop detected.",
+        "화면이 반으로 갈라졌다.",
+        "눈을 떠 보니, 내가 만들던 던전 안이었다.",
+        "갈라진 던전 저편에도 내가 있었다.\n눈을 감은 채로.",
+        "\"...앞이 안 보여. 언제부턴가, 계속.\"",
+        "\"그래도 소리는 들려. 네 발소리도.\"",
+        "같은 밤이 반복되고 있다.\n둘 다 빠져나가야, 이 루프가 끝난다.",
+    };
+
+    private static readonly string[] EndingLines =
+    {
+        "2022.  4058.",
+        "둘로 나뉘어 있던 숫자가, 하나가 된다.",
+        "\"보이지 않아도 괜찮았어. 네가 보고 있었으니까.\"",
+        "\"나도. 네가 들어 줘서, 여기까지 왔어.\"",
+        "나를 쫓던 그림자는,\n예전에 이 게임을 만들다 포기했던 나였다.",
+        "[SYSTEM] Loop terminated. Build succeeded.",
+        "모니터 너머로, 실습실의 아침이 밝아 온다.",
+        PlayerName + "  ·  " + StudentId + "\n\n플레이해 주셔서 감사합니다",
+    };
+
     private static string SceneName(int index)
     {
         return "Stage" + index;
@@ -102,8 +131,12 @@ public static class StageBuilder
             StageBuilders[i]();
         }
 
-        // 다 만든 뒤에는 첫 스테이지를 열어 둔다
-        EditorSceneManager.OpenScene(SceneFolder + SceneName(0) + ".unity");
+        BuildTitleScene();
+        BuildEndingScene();
+        RegisterBuildScenes();
+
+        // 다 만든 뒤에는 타이틀을 열어 둔다 (게임은 타이틀부터 시작)
+        EditorSceneManager.OpenScene(SceneFolder + TitleSceneName + ".unity");
         Debug.Log("스테이지 전체 생성 완료");
     }
 
@@ -114,6 +147,7 @@ public static class StageBuilder
     private static void BuildTutorial()
     {
         Stage stage = BeginStage("평행세계의 나는 앞을 볼 수 없다. 걸으면 발소리로, Space 로 주변을 느낀다. 두 사람 모두 초록 출구로");
+        AddMonologue(stage, "내가 만든 문은 이렇게 움직이지 않았다.\n내가 열면, 저쪽의 문은 닫힌다.", false);
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -151,6 +185,7 @@ public static class StageBuilder
     private static void BuildDoorOrder()
     {
         Stage stage = BeginStage("같은 색 문은 두 세계에서 항상 반대로 움직인다");
+        AddMonologue(stage, "먼저 지나간 뒤라면, 길이 닫혀도 괜찮다.", false);
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -202,6 +237,7 @@ public static class StageBuilder
     private static void BuildLightReversal()
     {
         Stage stage = BeginStage("빛이 있으면 그림자 문이 닫히고, 어두우면 열린다", true);
+        AddMonologue(stage, "저쪽의 나에게 빛은 보이지 않는다.\n그래도 빛은 저쪽의 문을 움직인다.", false);
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -253,6 +289,7 @@ public static class StageBuilder
     private static void BuildBridge()
     {
         Stage stage = BeginStage("발판을 밟고 있는 동안에만 반대편 세계의 다리가 나타난다");
+        AddMonologue(stage, "서로가 버텨 주는 동안에만, 길이 생긴다.", false);
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -307,6 +344,7 @@ public static class StageBuilder
     private static void BuildEcho()
     {
         Stage stage = BeginStage("멀리 있는 길은 Space 로 크게 소리를 내야 들린다");
+        AddMonologue(stage, "저쪽의 나는 소리로 길을 그린다.\n크게 부를수록, 멀리까지 보인다.", false);
         stage.guideText.text = "WASD 이동  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작";
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
@@ -359,6 +397,7 @@ public static class StageBuilder
     private static void BuildGhost()
     {
         Stage stage = BeginStage("보이지 않는 무언가가 나를 쫓는다. 그것은 평행세계의 소리에만 드러난다");
+        AddMonologue(stage, "...누군가 있다. 나에게는 보이지 않는다.\n저쪽의 나만이, 그 발소리를 듣고 있다.", true);
         stage.guideText.text = "WASD 이동  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작";
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
@@ -404,6 +443,7 @@ public static class StageBuilder
     private static void BuildMirror()
     {
         Stage stage = BeginStage("거울 이동: 평행세계의 나는 좌우가 반대로 움직인다. 벽을 이용해 위치를 맞춰라");
+        AddMonologue(stage, "이제 저쪽의 나와 함께 움직인다.\n거울처럼, 반대로.", false);
         stage.guideText.text = "WASD 이동 (두 세계 동시, 평행세계는 좌우 반대)  ·  E 스위치  ·  Space 에코  ·  R 다시 시작";
         stage.switcher.mirrorMode = true;
         World mine = stage.worlds[0];
@@ -439,6 +479,7 @@ public static class StageBuilder
     private static void BuildSafe()
     {
         Stage stage = BeginStage("서로의 힌트로 학번 금고를 열고 두 세계의 나를 탈출시키기");
+        AddMonologue(stage, "숫자가 흩어져 있다.\n나의 반쪽은 저쪽에, 저쪽의 반쪽은 나에게.", false);
         World mine = stage.worlds[0];
         World parallel = stage.worlds[1];
 
@@ -507,6 +548,7 @@ public static class StageBuilder
         public Text clearSubText;
         public Transform canvas;
         public EchoSystem echo;    // 평행세계의 에코 시스템 (모든 스테이지에 있다)
+        public GlitchOverlay glitch; // 화면 글리치
     }
 
     // 빈 씬을 만들고 조명, 게임 매니저, 두 세계의 방과 카메라, UI를 배치한다
@@ -612,7 +654,145 @@ public static class StageBuilder
             34, new Vector2(0.5f, 0.5f), new Vector2(0f, -60f), new Vector2(1200f, 60f), Color.white);
 
         stage.gameManager.clearUI = clearUI;
+        stage.glitch = AddGlitchOverlay(canvasTransform, stage.worlds[0].camera, stage.worlds[1].camera);
+        stage.glitch.burstOnStart = true;
         return stage;
+    }
+
+    // 화면 글리치용 색 띠 6개와 깨진 픽셀 블록 12개를 화면 맨 위에 깐다 (평소에는 꺼져 있음)
+    // cameras: 글리치 때 위아래로 살짝 튀게 할 카메라들
+    private static GlitchOverlay AddGlitchOverlay(Transform canvas, params Camera[] cameras)
+    {
+        GameObject overlayObject = new GameObject("Glitch Overlay");
+        overlayObject.transform.SetParent(canvas, false);
+        RectTransform overlayRect = overlayObject.AddComponent<RectTransform>();
+        overlayRect.anchorMin = Vector2.zero;
+        overlayRect.anchorMax = Vector2.one;
+        overlayRect.offsetMin = Vector2.zero;
+        overlayRect.offsetMax = Vector2.zero;
+
+        Image[] bars = new Image[6];
+        for (int i = 0; i < bars.Length; i++)
+        {
+            GameObject barObject = new GameObject("Bar " + i);
+            barObject.transform.SetParent(overlayObject.transform, false);
+            bars[i] = barObject.AddComponent<Image>();
+            bars[i].raycastTarget = false;
+            RectTransform barRect = bars[i].rectTransform;
+            barRect.offsetMin = Vector2.zero;
+            barRect.offsetMax = Vector2.zero;
+        }
+
+        Image[] blocks = new Image[12];
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            GameObject blockObject = new GameObject("Block " + i);
+            blockObject.transform.SetParent(overlayObject.transform, false);
+            blocks[i] = blockObject.AddComponent<Image>();
+            blocks[i].raycastTarget = false;
+        }
+
+        GlitchOverlay glitch = overlayObject.AddComponent<GlitchOverlay>();
+        glitch.bars = bars;
+        glitch.blocks = blocks;
+        glitch.cameras = cameras;
+        return glitch;
+    }
+
+    // 스테이지 시작 때 잠깐 떠오르는 한 줄 독백 (eerie = 서늘한 글리치 연출)
+    private static void AddMonologue(Stage stage, string line, bool eerie)
+    {
+        Color color = eerie ? new Color(0.95f, 0.62f, 0.68f) : new Color(0.92f, 0.92f, 1f);
+        Text text = CreateText(stage.canvas, "Monologue", line,
+            40, new Vector2(0.5f, 0.5f), new Vector2(0f, 120f), new Vector2(1500f, 140f), color);
+        Shadow shadow = text.gameObject.AddComponent<Shadow>();
+        shadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
+        shadow.effectDistance = new Vector2(2f, -2f);
+
+        StageMonologue monologue = text.gameObject.AddComponent<StageMonologue>();
+        monologue.monologueText = text;
+        monologue.eerie = eerie;
+    }
+
+    // 이야기만 나오는 씬(타이틀, 엔딩)의 공통 뼈대: 검은 배경 카메라 + 캔버스 + 문장 + Enter 안내
+    private static StorySequence CreateStoryScene(string[] lines, string nextScene, out Transform canvasTransform)
+    {
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+        Camera camera = new GameObject("Camera").AddComponent<Camera>();
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = new Color(0.02f, 0.02f, 0.04f);
+
+        GameObject canvasObject = new GameObject("Canvas");
+        Canvas canvas = canvasObject.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.matchWidthOrHeight = 0.5f;
+        canvasTransform = canvasObject.transform;
+
+        Text lineText = CreateText(canvasTransform, "Line Text", "",
+            44, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1600f, 300f), new Color(0.92f, 0.92f, 1f));
+        Text promptText = CreateText(canvasTransform, "Prompt Text", "",
+            26, new Vector2(1f, 0f), new Vector2(-120f, 60f), new Vector2(200f, 40f), new Color(1f, 1f, 1f, 0.5f));
+
+        AddGlitchOverlay(canvasTransform, camera);
+
+        StorySequence story = canvasObject.AddComponent<StorySequence>();
+        story.lines = lines;
+        story.lineText = lineText;
+        story.promptText = promptText;
+        story.nextScene = nextScene;
+        return story;
+    }
+
+    // 타이틀: 제목 + 이름·학번 → Enter → 도입 이야기 → 첫 스테이지
+    private static void BuildTitleScene()
+    {
+        Transform canvasTransform;
+        StorySequence intro = CreateStoryScene(IntroLines, SceneName(0), out canvasTransform);
+        intro.playOnStart = false;
+
+        GameObject titlePanel = new GameObject("Title Panel");
+        titlePanel.transform.SetParent(canvasTransform, false);
+        RectTransform panelRect = titlePanel.AddComponent<RectTransform>();
+        panelRect.anchorMin = Vector2.zero;
+        panelRect.anchorMax = Vector2.one;
+        panelRect.offsetMin = Vector2.zero;
+        panelRect.offsetMax = Vector2.zero;
+
+        // 화면을 반으로 가르는 세로선 (두 세계)
+        GameObject divider = new GameObject("Divider");
+        divider.transform.SetParent(titlePanel.transform, false);
+        Image dividerImage = divider.AddComponent<Image>();
+        dividerImage.color = new Color(1f, 1f, 1f, 0.25f);
+        RectTransform dividerRect = divider.GetComponent<RectTransform>();
+        dividerRect.anchorMin = new Vector2(0.5f, 0f);
+        dividerRect.anchorMax = new Vector2(0.5f, 1f);
+        dividerRect.sizeDelta = new Vector2(3f, 0f);
+
+        CreateText(titlePanel.transform, "Title Text", PlayerName + "(" + StudentId + ")의 평행세계",
+            72, new Vector2(0.5f, 0.5f), new Vector2(0f, 80f), new Vector2(1600f, 120f), Color.white);
+        CreateText(titlePanel.transform, "Sub Text", "보는 나와, 듣는 나",
+            34, new Vector2(0.5f, 0.5f), new Vector2(0f, -10f), new Vector2(1200f, 60f), new Color(0.75f, 0.75f, 0.9f));
+        CreateText(titlePanel.transform, "Start Text", "Enter: 시작",
+            30, new Vector2(0.5f, 0f), new Vector2(0f, 140f), new Vector2(600f, 50f), new Color(1f, 0.9f, 0.4f));
+
+        TitleScreen title = canvasTransform.gameObject.AddComponent<TitleScreen>();
+        title.titlePanel = titlePanel;
+        title.intro = intro;
+
+        Directory.CreateDirectory(SceneFolder);
+        EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), SceneFolder + TitleSceneName + ".unity");
+    }
+
+    // 엔딩: 이야기의 결말 + 자기소개 → 타이틀로
+    private static void BuildEndingScene()
+    {
+        Transform canvasTransform;
+        CreateStoryScene(EndingLines, TitleSceneName, out canvasTransform);
+        EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), SceneFolder + EndingSceneName + ".unity");
     }
 
     // 컴포넌트끼리 연결하고, 씬을 저장하고, 빌드 목록에 등록한다
@@ -662,10 +842,10 @@ public static class StageBuilder
 
         // 다음 스테이지가 있으면 Enter로 넘어가고, 없으면 마지막 스테이지
         bool hasNext = stageNumber + 1 < StageBuilders.Length;
-        stage.gameManager.nextSceneName = hasNext ? SceneName(stageNumber + 1) : "";
+        stage.gameManager.nextSceneName = hasNext ? SceneName(stageNumber + 1) : EndingSceneName;
         stage.clearSubText.text = hasNext
             ? "Enter: 다음 스테이지   ·   R: 다시 하기"
-            : "모든 스테이지를 탈출했습니다\n" + PlayerName + "  ·  " + StudentId + "\nR: 다시 하기";
+            : "Enter: 계속   ·   R: 다시 하기";
 
         Directory.CreateDirectory(SceneFolder);
         string path = SceneFolder + SceneName(stageNumber) + ".unity";
@@ -888,6 +1068,7 @@ public static class StageBuilder
         ghost.target = haunted.player;
         ghost.echoProxy = proxyObject.transform;
         ghost.proxyOffset = echoWorld.root.position - haunted.root.position;
+        ghost.glitch = stage.glitch;
         ghost.dangerVignette = CreateHalfScreenImage(stage.canvas, "Danger Vignette", haunted.index, new Color(0.08f, 0f, 0.12f, 0f), GetVignetteSprite());
         proxyObject.AddComponent<GhostEcho>().ghost = ghost;
         return ghost;
@@ -1264,9 +1445,18 @@ public static class StageBuilder
     {
         List<EditorBuildSettingsScene> scenes = new List<EditorBuildSettingsScene>();
 
+        // 게임은 빌드 목록의 첫 씬(타이틀)부터 시작한다
+        List<string> ordered = new List<string>();
+        ordered.Add(TitleSceneName);
         for (int i = 0; i < StageBuilders.Length; i++)
         {
-            string path = SceneFolder + SceneName(i) + ".unity";
+            ordered.Add(SceneName(i));
+        }
+        ordered.Add(EndingSceneName);
+
+        foreach (string sceneName in ordered)
+        {
+            string path = SceneFolder + sceneName + ".unity";
             if (File.Exists(path))
             {
                 scenes.Add(new EditorBuildSettingsScene(path, true));
