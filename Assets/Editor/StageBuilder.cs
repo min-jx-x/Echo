@@ -34,6 +34,7 @@ public static class StageBuilder
         BuildTutorial,  // 걷기, 발소리, 손뼉으로 길 찾기
         BuildMaze,      // 보이지 않는 미로 + 구덩이
         BuildFreeze,    // 음파 동결: 소리를 굳혀 구덩이 건너기 + 데이터 "이름"
+        BuildReflector, // 회전 반사판: 소리를 꺾어 숨은 센서를 맞혀 문 열기
     };
 
     private static int currentStageIndex; // 지금 만들고 있는 스테이지 번호
@@ -187,6 +188,46 @@ public static class StageBuilder
 
         AddPit(world, new Vector2(0f, 0.5f), new Vector2(9f, 3f)); // y -1 ~ 2, 가로 전체
         AddDataFragment(stage, new Vector2(-3.2f, 4.2f), "이름: " + PlayerName);
+        AddExit(world, new Vector2(0f, 4.6f));
+        AddPlayer(stage, new Vector2(0f, -4.5f));
+
+        FinishStage(stage);
+    }
+
+    // 스테이지 3: 회전 반사판
+    // 출구 앞은 노란 문(SafeGate)으로 막혀 있다. 문을 여는 센서는 오른쪽 벽 홈 안에 숨어 있어
+    // 손뼉을 그냥 쳐서는 닿지 않는다. 방 가운데 반사판을 E 로 돌려 북쪽으로 가는 소리를 동쪽으로 꺾어야 한다
+    //  - 반사판 각도 45도: 북쪽(위)으로 가던 소리 → 동쪽(오른쪽)으로 꺾인다 = 정답
+    //  - 시작 각도 135도: 북쪽 소리가 서쪽으로 꺾인다 → E 를 두 번 눌러야 한다 (135 → 0 → 45)
+    private static void BuildReflector()
+    {
+        Stage stage = BeginStage("반사판을 돌려 소리를 꺾어라. 숨은 센서에 닿으면 문이 열린다");
+        stage.guideText.text = "WASD 이동  ·  마우스 시점  ·  클릭 / Space 손뼉  ·  E 반사판 돌리기  ·  R 다시 시작  ·  Esc 커서";
+        AddMonologue(stage, "곧게 나아가는 소리는 닿지 않는 곳이 있다.\n방향을 바꿔 줄 무언가가 필요하다.", false);
+        World world = stage.world;
+
+        // 출구 앞 가로벽 + 가운데 틈을 막는 노란 문
+        AddDivider(world, 2.5f, 0f);
+        SafeGate gate = AddSafeGate(world, new Vector2(0f, 2.5f));
+
+        // 오른쪽 벽의 홈: 위아래가 막혀 있어 서쪽에서 거의 수평으로 오는 소리만 들어간다
+        AddWall(world, "Niche Top", new Vector2(3.6f, 1.15f), new Vector2(1.8f, 0.3f));
+        AddWall(world, "Niche Bottom", new Vector2(3.6f, -0.15f), new Vector2(1.8f, 0.3f));
+
+        // 센서: 홈 안쪽 끝. 반사판에서 곧장 꺾여 온 손뼉 소리에만 반응한다
+        GameObject sensorObject = CreateBox(world.root, "Sound Sensor", new Vector2(4.25f, 0.5f), new Vector2(0.4f, 0.8f), Yellow, 1.2f);
+        sensorObject.AddComponent<BoxCollider2D>();
+        SoundSensor sensor = sensorObject.AddComponent<SoundSensor>();
+        sensor.gates = new[] { gate };
+        sensor.echo = stage.echo;
+
+        // 반사판: 얇은 판. 2D 콜라이더(단단함)가 함께 돌아가서 소리가 꺾이는 방향이 바뀐다
+        GameObject reflectorObject = CreateBox(world.root, "Sound Reflector", new Vector2(0f, 0.5f), new Vector2(1.4f, 0.15f), new Color(0.75f, 0.8f, 1f), 1.2f);
+        reflectorObject.AddComponent<BoxCollider2D>();
+        SoundReflector reflector = reflectorObject.AddComponent<SoundReflector>();
+        reflector.angle = 135f;
+        reflectorObject.transform.localRotation = Quaternion.Euler(0f, 0f, reflector.angle);
+
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
 

@@ -56,6 +56,7 @@ public class EchoSystem : MonoBehaviour
         public float travelled; // 마지막으로 점을 찍은 뒤 이동한 거리
         public int bounces;     // 남은 반사 횟수
         public float speed;     // 이 줄기의 속력 (손뼉과 발소리가 다르다)
+        public bool viaReflector; // 마지막으로 튕긴 곳이 반사판인지 (센서는 이런 소리에만 반응)
         public bool strong;     // 일부러 낸 큰 소리인지 (발소리는 false) → 귀신을 밀어낼 수 있는지
     }
 
@@ -157,6 +158,17 @@ public class EchoSystem : MonoBehaviour
         RaycastHit2D hit;
         if (FindSolidHit(wave.position, wave.direction, step, out hit))
         {
+            // 센서 같은 "소리를 듣는 물체"에게 맞았다고 알린다 (인터페이스로 종류와 상관없이)
+            ISoundReceiver receiver = hit.collider.GetComponent<ISoundReceiver>();
+            if (receiver != null)
+            {
+                receiver.OnSoundHit(wave.strong, wave.viaReflector);
+            }
+
+            // 바로 직전에 반사판에서 꺾인 소리인지 표시한다
+            // (다른 벽에 한 번 더 튕기면 지워진다 → 반사판에서 센서로 곧장 간 소리만 인정)
+            wave.viaReflector = hit.collider.GetComponent<SoundReflector>() != null;
+
             // 부딪힌 벽(또는 문)의 그 부분이 빛나며 형태가 드러난다
             EchoRevealable revealable = hit.collider.GetComponent<EchoRevealable>();
             if (revealable != null)

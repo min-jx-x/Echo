@@ -74,7 +74,7 @@ public class EchoRevealable : MonoBehaviour
                 continue;
             }
 
-            SetBoxEdges(outlines[i], bounds); // 문처럼 높이가 변하는 물체도 있으니 켤 때마다 다시 잡는다
+            SetBoxEdges(outlines[i], parts[i].transform); // 문처럼 높이가 변하거나 반사판처럼 도는 물체도 있으니 켤 때마다 다시 잡는다
             levels[i] = 1f;
             durations[i] = Mathf.Max(0.1f, duration);
             colors[i] = color;
@@ -117,19 +117,18 @@ public class EchoRevealable : MonoBehaviour
     }
 
     // 상자의 모서리 12개를 한 붓 그리기로 잇는다 (점 16개, 몇 개 모서리는 두 번 지나간다)
-    // 아래 사각형(바닥 쪽) → 위로 → 위 사각형 → 남은 세로 모서리 3개
-    private static void SetBoxEdges(LineRenderer line, Bounds b)
+    // 조각(기본 상자)의 꼭짓점 8개를 실제 위치로 바꿔서 쓰므로, 돌아간 물체도 정확한 모양이 나온다
+    // 아래 사각형(바닥 쪽, 로컬 z = +0.5) → 위로 → 위 사각형(로컬 z = -0.5) → 남은 세로 모서리 3개
+    private static void SetBoxEdges(LineRenderer line, Transform part)
     {
-        float bottom = b.max.z; // 바닥 쪽 (+Z 가 아래)
-        float top = b.min.z;    // 위쪽 (-Z 가 위)
-        Vector3 b0 = new Vector3(b.min.x, b.min.y, bottom);
-        Vector3 b1 = new Vector3(b.max.x, b.min.y, bottom);
-        Vector3 b2 = new Vector3(b.max.x, b.max.y, bottom);
-        Vector3 b3 = new Vector3(b.min.x, b.max.y, bottom);
-        Vector3 t0 = new Vector3(b.min.x, b.min.y, top);
-        Vector3 t1 = new Vector3(b.max.x, b.min.y, top);
-        Vector3 t2 = new Vector3(b.max.x, b.max.y, top);
-        Vector3 t3 = new Vector3(b.min.x, b.max.y, top);
+        Vector3 b0 = part.TransformPoint(new Vector3(-0.5f, -0.5f, 0.5f));
+        Vector3 b1 = part.TransformPoint(new Vector3(0.5f, -0.5f, 0.5f));
+        Vector3 b2 = part.TransformPoint(new Vector3(0.5f, 0.5f, 0.5f));
+        Vector3 b3 = part.TransformPoint(new Vector3(-0.5f, 0.5f, 0.5f));
+        Vector3 t0 = part.TransformPoint(new Vector3(-0.5f, -0.5f, -0.5f));
+        Vector3 t1 = part.TransformPoint(new Vector3(0.5f, -0.5f, -0.5f));
+        Vector3 t2 = part.TransformPoint(new Vector3(0.5f, 0.5f, -0.5f));
+        Vector3 t3 = part.TransformPoint(new Vector3(-0.5f, 0.5f, -0.5f));
 
         line.SetPositions(new[] { b0, b1, b2, b3, b0, t0, t1, t2, t3, t0, t1, b1, b2, t2, t3, b3 });
     }
