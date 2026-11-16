@@ -52,6 +52,15 @@ public class EchoSystem : MonoBehaviour
     public Color lowColor = new Color(1f, 0.6f, 0.3f);   // 저음으로 드러난 전선 색
     public Color highColor = new Color(0.85f, 1f, 1f);
 
+    // 소리 파일 (AI 로 만든 효과음. 빌더가 Assets/Audio 에서 찾아 연결한다. 없으면 소리 없이 동작)
+    public AudioClip clapClip;
+    public AudioClip footstepClip;
+    public float footstepVolume = 0.35f;
+    private AudioSource voice; // 플레이어가 내는 소리 (머릿속 기준이라 2D)
+
+    // 마지막으로 손뼉을 친 시각 (GarbageCollector 가 읽는다)
+    public float LastClapTime { get { return lastPlayerEchoTime; } }
+
     public Color waveColor = new Color(0.70f, 0.80f, 1.00f, 0.5f);
     public Color wallColor = new Color(0.90f, 0.95f, 1.00f, 1f);
     public Color exitColor = new Color(0.40f, 1.00f, 0.55f, 1f);
@@ -91,6 +100,20 @@ public class EchoSystem : MonoBehaviour
         // 트리거(출구, 구덩이, 스위치)는 통과하고 단단한 콜라이더에만 반사되도록 한다
         solidFilter = new ContactFilter2D();
         solidFilter.useTriggers = false;
+
+        voice = gameObject.AddComponent<AudioSource>();
+        voice.playOnAwake = false;
+        voice.spatialBlend = 0f;
+    }
+
+    private void PlayVoice(AudioClip clip, float volume, float pitch)
+    {
+        if (clip == null)
+        {
+            return;
+        }
+        voice.pitch = pitch * Random.Range(0.95f, 1.05f); // 매번 똑같이 들리지 않게 살짝 흔든다
+        voice.PlayOneShot(clip, volume);
     }
 
     // 플레이어가 Space 로 소리를 낼 때 (쿨타임 적용)
@@ -102,7 +125,10 @@ public class EchoSystem : MonoBehaviour
         }
 
         lastPlayerEchoTime = Time.time;
-        switch (allowFrequency ? frequency : SoundFrequency.Mid)
+        SoundCore.DuckAll(); // 내 손뼉 소리에 코어 소리가 잠깐 묻힌다
+        SoundFrequency current = allowFrequency ? frequency : SoundFrequency.Mid;
+        PlayVoice(clapClip, 1f, current == SoundFrequency.Low ? 0.7f : current == SoundFrequency.High ? 1.5f : 1f);
+        switch (current)
         {
             case SoundFrequency.Low:
                 Emit(origin, rayCount, lowLifetime, true, lowSpeed, 1, SoundFrequency.Low);
@@ -185,6 +211,7 @@ public class EchoSystem : MonoBehaviour
     public void EmitFootstep(Vector2 origin)
     {
         Emit(origin, footstepRays, footstepLifetime, false, footstepSpeed, footstepBounces);
+        PlayVoice(footstepClip, footstepVolume, 1f);
     }
 
     // origin 에서 count 개의 음파를 원형으로 내보낸다 (반전 연결 물체가 소리를 낼 때도 사용)

@@ -4,6 +4,7 @@ using UnityEngine;
 public class GlassPanel : MonoBehaviour, ISoundReceiver
 {
     public EchoSystem echo;
+    public AudioClip breakClip; // AI 로 만든 유리 깨지는 소리
 
     private bool broken;
 
@@ -25,6 +26,7 @@ public class GlassPanel : MonoBehaviour, ISoundReceiver
             part.enabled = false;
         }
 
+        if (breakClip != null) AudioSource.PlayClipAtPoint(breakClip, transform.position);
         if (echo != null) echo.Emit(hit.point, 36, 0.6f); // 깨지는 소리가 주변을 비춘다
         if (GameManager.instance != null) GameManager.instance.ShowNotice("쨍그랑! 유리가 깨졌다", new Color(0.85f, 1f, 1f));
         if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.25f, 0.7f);

@@ -36,6 +36,7 @@ public static class StageBuilder
         BuildFreeze,    // 음파 동결: 소리를 굳혀 구덩이 건너기 + 데이터 "이름"
         BuildReflector, // 회전 반사판: 소리를 꺾어 숨은 센서를 맞혀 문 열기
         BuildFrequency, // 주파수 조절: 저음으로 벽 너머 전선 보기, 고음으로 유리 깨기 + 데이터 "2022"
+        BuildCores,     // 입체 음향 코어 4개를 소리로 찾기 + GC 압박 + 데이터 "4058" → 엔딩
     };
 
     private static int currentStageIndex; // 지금 만들고 있는 스테이지 번호
@@ -274,7 +275,9 @@ public static class StageBuilder
         AddWall(world, "Glass Room Wall", new Vector2(-3.7f, -3.9f), new Vector2(1.6f, 0.3f));
         GameObject glass = CreateBox(world.root, "Glass Wall", new Vector2(-3.05f, -4.78f), new Vector2(0.2f, 1.45f), new Color(0.75f, 0.95f, 1f), WallHeight);
         glass.AddComponent<BoxCollider2D>();
-        glass.AddComponent<GlassPanel>().echo = stage.echo;
+        GlassPanel glassPanel = glass.AddComponent<GlassPanel>();
+        glassPanel.echo = stage.echo;
+        glassPanel.breakClip = LoadClip("glass_break");
         AddDataFragment(stage, new Vector2(-3.85f, -4.85f), "학번: 2022");
 
         AddExit(world, new Vector2(0f, 4.6f));
@@ -309,6 +312,56 @@ public static class StageBuilder
             wireCollider.isTrigger = true;
             wire.AddComponent<HiddenWire>();
         }
+    }
+
+    // 스테이지 5 (마지막): 입체 음향 코어 + 가비지 컬렉터
+    //  - 방이 가로벽 3개로 지그재그 길이 되어 있고, 구역마다 구석에 데이터 코어가 하나씩 숨어 있다 (모두 4개)
+    //  - 코어는 계속 소리를 낸다 (3D 음향). 헤드폰으로 왼쪽/오른쪽, 크기를 듣고 찾아간다
+    //  - 9초 동안 손뼉을 치지 않으면 GC 에게 삭제된다. 하지만 손뼉을 치면 코어 소리가 잠깐 묻힌다
+    //  - 코어 4개 = 학번 뒷자리 4, 0, 5, 8 → 모두 모으고 출구로 나가면 엔딩
+    private static void BuildCores()
+    {
+        Stage stage = BeginStage("코어의 소리를 따라가라. 너무 오래 조용하면 GC 가 지운다 (헤드폰 권장)");
+        stage.guideText.text = "WASD 이동  ·  마우스 시점  ·  클릭 / Space 손뼉  ·  R 다시 시작  ·  Esc 커서";
+        AddMonologue(stage, "가비지 컬렉터가 돌기 시작했다. 아무 소리도 내지 않는 객체는 지워진다.\n어딘가에서 마지막 데이터가 울리고 있다.", true);
+        World world = stage.world;
+
+        // 지그재그 길: 아래 → (오른쪽 틈) → 가운데 아래 → (왼쪽 틈) → 가운데 위 → (오른쪽 틈) → 위
+        AddWall(world, "Zigzag A", new Vector2(-1.75f, -2.6f), new Vector2(5.5f, 0.4f));
+        AddWall(world, "Zigzag B", new Vector2(1.75f, 0.5f), new Vector2(5.5f, 0.4f));
+        AddWall(world, "Zigzag C", new Vector2(-1.5f, 3.2f), new Vector2(6f, 0.4f));
+        AddPit(world, new Vector2(1.5f, -1f), new Vector2(1.5f, 1.5f));
+        AddPit(world, new Vector2(-1.5f, 1.8f), new Vector2(1.5f, 1.2f));
+
+        AudioClip hum = LoadClip("core_hum");
+        AddCore(stage, new Vector2(3.8f, -4.6f), "학번 조각 · 4", hum, 0.9f);
+        AddCore(stage, new Vector2(-3.8f, -1f), "학번 조각 · 0", hum, 1.0f);
+        AddCore(stage, new Vector2(3.7f, 2.4f), "학번 조각 · 5", hum, 1.1f);
+        AddCore(stage, new Vector2(-3.7f, 4.6f), "학번 조각 · 8", hum, 1.2f);
+
+        // GC 경고 문구 (화면 가운데 아래, 빨강)
+        GameObject gcObject = new GameObject("Garbage Collector");
+        GarbageCollector gc = gcObject.AddComponent<GarbageCollector>();
+        gc.echo = stage.echo;
+        gc.warningClip = LoadClip("gc_warning");
+        gc.warningText = CreateText(stage.canvas, "GC Warning", "", 34,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -160f), new Vector2(1400f, 100f), new Color(1f, 0.3f, 0.3f));
+
+        AddExit(world, new Vector2(0f, 4.6f));
+        AddPlayer(stage, new Vector2(0f, -4.5f));
+
+        FinishStage(stage);
+    }
+
+    // 데이터 코어: 데이터 조각 + 계속 울리는 3D 소리
+    private static void AddCore(Stage stage, Vector2 localPosition, string label, AudioClip hum, float pitch)
+    {
+        GameObject core = AddDataFragment(stage, localPosition, label);
+        core.name = "Data Core";
+        core.AddComponent<AudioSource>();
+        SoundCore sound = core.AddComponent<SoundCore>();
+        sound.humClip = hum;
+        sound.pitch = pitch;
     }
 
     // ======================================================================
@@ -363,6 +416,8 @@ public static class StageBuilder
         stage.echo.floor = stage.world.floorReveal;
         stage.echo.wallColor = new Color(0.55f, 0.65f, 0.95f);
         stage.echo.frozenMaterial = GetGlowMaterial(); // 굳은 소리 발판도 스스로 빛나는 반투명 재질
+        stage.echo.clapClip = LoadClip("clap");
+        stage.echo.footstepClip = LoadClip("footstep");
 
         // ---------- UI ----------
         GameObject canvasObject = new GameObject("Canvas");
@@ -589,13 +644,28 @@ public static class StageBuilder
     }
 
     // 데이터 조각: 작은 상자. 소리가 닿으면 하늘색으로 드러나고, 위로 지나가면 회수된다
-    private static void AddDataFragment(Stage stage, Vector2 localPosition, string label)
+    private static GameObject AddDataFragment(Stage stage, Vector2 localPosition, string label)
     {
         GameObject fragmentObject = CreateBox(stage.world.root, "Data Fragment", localPosition, new Vector2(0.5f, 0.5f), new Color(0.4f, 0.85f, 1f), 0.5f);
         BoxCollider2D fragmentCollider = fragmentObject.AddComponent<BoxCollider2D>();
         fragmentCollider.isTrigger = true;
         fragmentObject.AddComponent<DataFragment>().label = label;
         stage.gameManager.fragmentsRequired++;
+        return fragmentObject;
+    }
+
+    // Assets/Audio 에 있는 소리 파일 (AI 로 만든 효과음). 없으면 null → 코드가 임시 소리를 쓰거나 소리 없이 동작
+    private static AudioClip LoadClip(string name)
+    {
+        foreach (string extension in new[] { ".wav", ".mp3", ".ogg" })
+        {
+            AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/" + name + extension);
+            if (clip != null)
+            {
+                return clip;
+            }
+        }
+        return null;
     }
 
     // 스위치: 작은 받침대. 소리가 닿으면 그 색으로 드러난다
@@ -883,6 +953,10 @@ public static class StageBuilder
         foreach (Rigidbody2D body in root.GetComponentsInChildren<Rigidbody2D>(true))
         {
             Object.DestroyImmediate(body);
+        }
+        foreach (AudioSource sound in root.GetComponentsInChildren<AudioSource>(true))
+        {
+            Object.DestroyImmediate(sound); // 미리보기 방의 코어 소리가 앞 방에서 들리지 않게
         }
     }
 
