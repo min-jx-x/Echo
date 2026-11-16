@@ -11,6 +11,7 @@ public struct SoundHit
 {
     public bool strong;               // 일부러 낸 큰 소리(손뼉)인지 (발소리는 false)
     public bool viaReflector;         // 바로 직전에 반사판에서 꺾여 온 소리인지
+    public int reflections;           // 반사판을 연속으로 몇 번 거쳐 왔는지 (다른 벽에 튕기면 0)
     public SoundFrequency frequency;  // 소리의 높낮이
     public Vector2 point;             // 부딪힌 지점
 }

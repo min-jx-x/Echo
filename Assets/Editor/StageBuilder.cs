@@ -172,68 +172,77 @@ public static class StageBuilder
         FinishStage(stage);
     }
 
-    // ======================================================================
-    //  음파 동결: 방 가운데를 가로지르는 넓은 구덩이 (가로 전체, 세로 3칸)
-    //  손뼉 소리가 퍼지는 도중 우클릭하면, 퍼지던 고리 모양 그대로 발판이 굳는다 (6초)
-    //  핵심: 구덩이 바로 아래(남쪽)에서 손뼉을 치면 고리가 구덩이를 "가로로" 지나가서 못 건넌다
-    //        구덩이 옆쪽 비스듬한 곳에서 쳐야 고리가 구덩이를 "세로로" 가로지르는 다리가 된다
-    //  예: 왼쪽 아래 (-3.5, -2) 에서 손뼉 → 반지름 약 5칸일 때 굳히면
-    //      (1.4, -1) 에서 (-0.5, 2) 까지 이어지는 호 모양 다리가 생긴다
-    //  건너편 왼쪽 위에 데이터 조각("이름: 강민재"). 모아야 출구가 열린다
-    // ======================================================================
+    // 스테이지 2: 음파 동결
+    // 구덩이가 두 줄 (가운데에 쉴 수 있는 땅). 손뼉이 퍼지는 순간 우클릭하면 소리가 굳어 4초짜리 발판이 된다
+    //  - 굳히기는 3번까지 (떨어지면 다시 채워진다) → 아무 데서나 남발할 수 없다
+    //  - 데이터 조각은 두 번째 구덩이 위 허공에 떠 있다 → 굳은 소리의 호가 그 위를 지나가도록 손뼉 위치를 골라야 한다
+    //    (예: 가운데 땅 (-1, 0.5) 에서 손뼉 → 반경 약 4 에서 굳히면 (2.9,1.2) → 데이터 (2.5,2.4) → (1.5,3.6) 로 이어지는 호)
     private static void BuildFreeze()
     {
-        Stage stage = BeginStage("손뼉 소리가 퍼지는 순간 우클릭: 소리가 굳어 발판이 된다");
-        stage.guideText.text = "WASD 이동  ·  마우스 시점  ·  클릭 / Space 손뼉  ·  우클릭 소리 굳히기  ·  R 다시 시작  ·  Esc 커서";
+        Stage stage = BeginStage("소리를 굳혀 두 구덩이를 건너라. 데이터는 구덩이 위 허공에 있다");
+        stage.guideText.text = "WASD 이동  ·  마우스 시점  ·  클릭 / Space 손뼉  ·  우클릭 소리 굳히기 (3회)  ·  R 다시 시작";
         AddMonologue(stage, "소리는 흘러가 버린다.\n붙잡을 수만 있다면, 그 위를 걸을 수 있을 텐데.", false);
         World world = stage.world;
 
-        AddPit(world, new Vector2(0f, 0.5f), new Vector2(9f, 3f)); // y -1 ~ 2, 가로 전체
-        AddDataFragment(stage, new Vector2(-3.2f, 4.2f), "이름: " + PlayerName);
+        stage.echo.freezeCharges = 3;
+        stage.echo.freezeDuration = 4f;
+
+        AddPit(world, new Vector2(0f, -1.4f), new Vector2(9f, 2.4f)); // 첫 번째 구덩이: y -2.6 ~ -0.2
+        AddPit(world, new Vector2(0f, 2.4f), new Vector2(9f, 2.4f));  // 두 번째 구덩이: y 1.2 ~ 3.6 (사이 땅 -0.2 ~ 1.2)
+        AddDataFragment(stage, new Vector2(2.5f, 2.4f), "이름: " + PlayerName);
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
 
         FinishStage(stage);
     }
 
-    // 스테이지 3: 회전 반사판
-    // 출구 앞은 노란 문(SafeGate)으로 막혀 있다. 문을 여는 센서는 오른쪽 벽 홈 안에 숨어 있어
-    // 손뼉을 그냥 쳐서는 닿지 않는다. 방 가운데 반사판을 E 로 돌려 북쪽으로 가는 소리를 동쪽으로 꺾어야 한다
-    //  - 반사판 각도 45도: 북쪽(위)으로 가던 소리 → 동쪽(오른쪽)으로 꺾인다 = 정답
-    //  - 시작 각도 135도: 북쪽 소리가 서쪽으로 꺾인다 → E 를 두 번 눌러야 한다 (135 → 0 → 45)
+    // 스테이지 3: 반사판 두 개
+    // 센서는 왼쪽 위 벽 홈 안에 숨어 있다. 반사판을 연속으로 두 번 거친 손뼉 소리만 센서를 작동시킨다
+    //  - 오른쪽 반사판 R1 (3, 1): 북쪽으로 가는 소리 → 서쪽으로 꺾어야 한다 = 135도 (시작 0도 → E 세 번)
+    //  - 왼쪽 반사판 R2 (-3, 1): 서쪽으로 온 소리 → 북쪽(센서)으로 꺾어야 한다 = 135도 (시작 45도 → E 두 번)
+    //  - 센서가 열어 주는 문은 4초 뒤 다시 닫힌다 → 손뼉 칠 자리를 잘 골라야 시간 안에 뛰어갈 수 있다
     private static void BuildReflector()
     {
-        Stage stage = BeginStage("반사판을 돌려 소리를 꺾어라. 숨은 센서에 닿으면 문이 열린다");
+        Stage stage = BeginStage("반사판 두 개로 소리를 두 번 꺾어 숨은 센서를 맞혀라. 문은 4초 뒤 닫힌다");
         stage.guideText.text = "WASD 이동  ·  마우스 시점  ·  클릭 / Space 손뼉  ·  E 반사판 돌리기  ·  R 다시 시작  ·  Esc 커서";
-        AddMonologue(stage, "곧게 나아가는 소리는 닿지 않는 곳이 있다.\n방향을 바꿔 줄 무언가가 필요하다.", false);
+        AddMonologue(stage, "곧게 나아가는 소리는 닿지 않는 곳이 있다.\n두 번 꺾어야 닿는 곳도 있다.", false);
         World world = stage.world;
 
-        // 출구 앞 가로벽 + 가운데 틈을 막는 노란 문
+        // 출구 앞 가로벽 + 노란 문
         AddDivider(world, 2.5f, 0f);
         SafeGate gate = AddSafeGate(world, new Vector2(0f, 2.5f));
 
-        // 오른쪽 벽의 홈: 위아래가 막혀 있어 서쪽에서 거의 수평으로 오는 소리만 들어간다
-        AddWall(world, "Niche Top", new Vector2(3.6f, 1.15f), new Vector2(1.8f, 0.3f));
-        AddWall(world, "Niche Bottom", new Vector2(3.6f, -0.15f), new Vector2(1.8f, 0.3f));
+        // 가운데 가로벽: 아래쪽에서 R2 와 센서로 곧장 가는 소리를 막는다 (오른쪽에 지나갈 틈)
+        AddWall(world, "Blocker", new Vector2(-1.5f, 0f), new Vector2(6f, 0.4f));
 
-        // 센서: 홈 안쪽 끝. 반사판에서 곧장 꺾여 온 손뼉 소리에만 반응한다
-        GameObject sensorObject = CreateBox(world.root, "Sound Sensor", new Vector2(4.25f, 0.5f), new Vector2(0.4f, 0.8f), Yellow, 1.2f);
+        // 센서 홈: 가로벽(출구 앞) 바로 아래, 좌우가 막혀 있어 아래(R2)에서 오는 소리만 들어간다
+        AddWall(world, "Pocket Left", new Vector2(-3.6f, 1.93f), new Vector2(0.2f, 0.65f));
+        AddWall(world, "Pocket Right", new Vector2(-2.4f, 1.93f), new Vector2(0.2f, 0.65f));
+        GameObject sensorObject = CreateBox(world.root, "Sound Sensor", new Vector2(-3f, 2.08f), new Vector2(0.8f, 0.3f), Yellow, 1.2f);
         sensorObject.AddComponent<BoxCollider2D>();
         SoundSensor sensor = sensorObject.AddComponent<SoundSensor>();
         sensor.gates = new[] { gate };
         sensor.echo = stage.echo;
+        sensor.requiredReflections = 2;
+        sensor.holdTime = 4f;
 
-        // 반사판: 얇은 판. 2D 콜라이더(단단함)가 함께 돌아가서 소리가 꺾이는 방향이 바뀐다
-        GameObject reflectorObject = CreateBox(world.root, "Sound Reflector", new Vector2(0f, 0.5f), new Vector2(1.4f, 0.15f), new Color(0.75f, 0.8f, 1f), 1.2f);
-        reflectorObject.AddComponent<BoxCollider2D>();
-        SoundReflector reflector = reflectorObject.AddComponent<SoundReflector>();
-        reflector.angle = 135f;
-        reflectorObject.transform.localRotation = Quaternion.Euler(0f, 0f, reflector.angle);
+        AddReflector(world, new Vector2(3f, 1f), 0f);
+        AddReflector(world, new Vector2(-3f, 1f), 45f);
 
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
 
         FinishStage(stage);
+    }
+
+    // 회전 반사판: 얇은 판. 2D 콜라이더(단단함)가 함께 돌아가서 소리가 꺾이는 방향이 바뀐다
+    private static void AddReflector(World world, Vector2 localPosition, float startAngle)
+    {
+        GameObject reflectorObject = CreateBox(world.root, "Sound Reflector", localPosition, new Vector2(1.4f, 0.15f), new Color(0.75f, 0.8f, 1f), 1.2f);
+        reflectorObject.AddComponent<BoxCollider2D>();
+        SoundReflector reflector = reflectorObject.AddComponent<SoundReflector>();
+        reflector.angle = startAngle;
+        reflectorObject.transform.localRotation = Quaternion.Euler(0f, 0f, startAngle);
     }
 
     // 스테이지 4: 주파수 조절 (마우스 휠 / 1·2·3)
@@ -323,7 +332,7 @@ public static class StageBuilder
     {
         Stage stage = BeginStage("코어의 소리를 따라가라. 너무 오래 조용하면 GC 가 지운다 (헤드폰 권장)");
         stage.guideText.text = "WASD 이동  ·  마우스 시점  ·  클릭 / Space 손뼉  ·  R 다시 시작  ·  Esc 커서";
-        AddMonologue(stage, "가비지 컬렉터가 돌기 시작했다. 아무 소리도 내지 않는 객체는 지워진다.\n어딘가에서 마지막 데이터가 울리고 있다.", true);
+        AddMonologue(stage, "가비지 컬렉터가 돌기 시작했다. 아무 소리도 내지 않는 객체는 지워진다.\n깨진 데이터는 소리가 갈라진다. 잘 들어야 한다.", true);
         World world = stage.world;
 
         // 지그재그 길: 아래 → (오른쪽 틈) → 가운데 아래 → (왼쪽 틈) → 가운데 위 → (오른쪽 틈) → 위
@@ -333,24 +342,47 @@ public static class StageBuilder
         AddPit(world, new Vector2(1.5f, -1f), new Vector2(1.5f, 1.5f));
         AddPit(world, new Vector2(-1.5f, 1.8f), new Vector2(1.5f, 1.2f));
 
+        // GC (가짜 코어가 참조하므로 먼저 만든다)
+        GameObject gcObject = new GameObject("Garbage Collector");
+        GarbageCollector gc = gcObject.AddComponent<GarbageCollector>();
+        gc.echo = stage.echo;
+        gc.warnAfter = 4.5f;
+        gc.deleteAfter = 7f;
+        gc.warningClip = LoadClip("gc_warning");
+        gc.warningText = CreateText(stage.canvas, "GC Warning", "", 34,
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -160f), new Vector2(1400f, 100f), new Color(1f, 0.3f, 0.3f));
+
         AudioClip hum = LoadClip("core_hum");
         AddCore(stage, new Vector2(3.8f, -4.6f), "학번 조각 · 4", hum, 0.9f);
         AddCore(stage, new Vector2(-3.8f, -1f), "학번 조각 · 0", hum, 1.0f);
         AddCore(stage, new Vector2(3.7f, 2.4f), "학번 조각 · 5", hum, 1.1f);
         AddCore(stage, new Vector2(-3.7f, 4.6f), "학번 조각 · 8", hum, 1.2f);
 
-        // GC 경고 문구 (화면 가운데 아래, 빨강)
-        GameObject gcObject = new GameObject("Garbage Collector");
-        GarbageCollector gc = gcObject.AddComponent<GarbageCollector>();
-        gc.echo = stage.echo;
-        gc.warningClip = LoadClip("gc_warning");
-        gc.warningText = CreateText(stage.canvas, "GC Warning", "", 34,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -160f), new Vector2(1400f, 100f), new Color(1f, 0.3f, 0.3f));
+        // 가짜 코어 2개: 겉모습은 같고 소리만 갈라진다 (진짜 코어와 같은 구역의 반대쪽 구석)
+        AudioClip corruptHum = LoadClip("core_corrupt");
+        AddCorruptCore(stage, gc, new Vector2(-3.8f, -4.6f), corruptHum, 0.95f);
+        AddCorruptCore(stage, gc, new Vector2(-3.7f, 2.6f), corruptHum, 1.15f);
 
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
 
         FinishStage(stage);
+    }
+
+    // 가짜 코어: 데이터 조각과 똑같이 생겼지만 밟으면 과부하 + GC 가 바로 다가온다
+    private static void AddCorruptCore(Stage stage, GarbageCollector gc, Vector2 localPosition, AudioClip hum, float pitch)
+    {
+        GameObject core = CreateBox(stage.world.root, "Corrupt Core", localPosition, new Vector2(0.5f, 0.5f), new Color(0.4f, 0.85f, 1f), 0.5f);
+        BoxCollider2D coreCollider = core.AddComponent<BoxCollider2D>();
+        coreCollider.isTrigger = true;
+        CorruptCore corrupt = core.AddComponent<CorruptCore>();
+        corrupt.echo = stage.echo;
+        corrupt.gc = gc;
+        core.AddComponent<AudioSource>();
+        SoundCore sound = core.AddComponent<SoundCore>();
+        sound.humClip = hum;
+        sound.pitch = pitch;
+        sound.corrupted = true;
     }
 
     // 데이터 코어: 데이터 조각 + 계속 울리는 3D 소리
@@ -446,6 +478,30 @@ public static class StageBuilder
         crosshairImage.color = new Color(1f, 1f, 1f, 0.4f);
         crosshairImage.raycastTarget = false;
         crosshair.GetComponent<RectTransform>().sizeDelta = new Vector2(5f, 5f);
+
+        // 과부하 게이지: 화면 아래 가운데의 가는 막대 (튜토리얼은 없음)
+        stage.echo.useOverload = currentStageIndex >= 1;
+        GameObject heatBar = new GameObject("Overload Bar");
+        heatBar.transform.SetParent(canvasTransform, false);
+        Image heatBack = heatBar.AddComponent<Image>();
+        heatBack.color = new Color(1f, 1f, 1f, 0.12f);
+        heatBack.raycastTarget = false;
+        RectTransform heatRect = heatBar.GetComponent<RectTransform>();
+        heatRect.anchorMin = heatRect.anchorMax = new Vector2(0.5f, 0f);
+        heatRect.anchoredPosition = new Vector2(0f, 140f);
+        heatRect.sizeDelta = new Vector2(320f, 8f);
+        GameObject heatFillObject = new GameObject("Fill");
+        heatFillObject.transform.SetParent(heatBar.transform, false);
+        Image heatFill = heatFillObject.AddComponent<Image>();
+        heatFill.raycastTarget = false;
+        RectTransform fillRect = heatFillObject.GetComponent<RectTransform>();
+        fillRect.anchorMin = Vector2.zero;
+        fillRect.anchorMax = Vector2.one;
+        fillRect.pivot = new Vector2(0f, 0.5f); // 왼쪽 끝을 기준으로 가로 길이가 늘어난다
+        fillRect.offsetMin = fillRect.offsetMax = Vector2.zero;
+        fillRect.localScale = new Vector3(0f, 1f, 1f);
+        stage.echo.heatFill = heatFill;
+        CreateText(heatBar.transform, "Label", "LOAD", 18, new Vector2(0f, 0.5f), new Vector2(-35f, 0f), new Vector2(60f, 24f), new Color(1f, 1f, 1f, 0.45f));
 
         stage.glitch = AddGlitchOverlay(canvasTransform); // 카메라는 플레이어가 만들어진 뒤 연결
         stage.glitch.burstOnStart = true;

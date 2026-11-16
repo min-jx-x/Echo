@@ -182,6 +182,11 @@ public class PlayerController : MonoBehaviour
             GameManager.instance.ShowNotice(counterpart != null ? "추락! 충격이 반대편 세계로 전해졌다" : "추락!");
         }
 
+        if (echo != null)
+        {
+            echo.RefillFreeze();
+        }
+
         StartCoroutine(FallRoutine());
     }
 

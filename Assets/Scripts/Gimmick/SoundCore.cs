@@ -13,15 +13,22 @@ public class SoundCore : MonoBehaviour
     public float maxDistance = 11f;    // 이 거리 밖에서는 들리지 않는다
     public float duckVolume = 0.1f;    // 손뼉 직후의 볼륨 비율
     public float duckDuration = 1.2f;
+    public bool corrupted;             // 가짜 코어: 지직거리는 소리
 
     private static readonly List<SoundCore> cores = new List<SoundCore>();
     private static AudioClip fallbackClip;
+    private static AudioClip corruptFallbackClip;
 
     private AudioSource source;
     private float duckUntil;
 
     private void Awake()
     {
+        if (humClip == null && corrupted)
+        {
+            if (corruptFallbackClip == null) corruptFallbackClip = ProceduralAudio.CorruptHum();
+            humClip = corruptFallbackClip;
+        }
         if (humClip == null)
         {
             if (fallbackClip == null) fallbackClip = ProceduralAudio.CoreHum();

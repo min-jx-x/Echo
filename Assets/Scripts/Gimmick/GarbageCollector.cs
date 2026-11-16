@@ -13,6 +13,8 @@ public class GarbageCollector : MonoBehaviour
     public AudioClip warningClip;      // AI 로 만든 경고음 (없으면 임시 소리)
 
     private float startTime;
+    private float corruptTime = -999f;   // 가짜 코어를 밟은 시각
+    private float corruptRemain;         // 그때 남겨 줄 시간
     private AudioSource beep;
     private float nextBeepTime;
 
@@ -36,6 +38,11 @@ public class GarbageCollector : MonoBehaviour
         }
 
         float silent = Time.time - Mathf.Max(startTime, echo.LastClapTime);
+        if (corruptTime > echo.LastClapTime)
+        {
+            // 가짜 코어를 밟은 뒤 아직 손뼉을 못 쳤다: 삭제까지 corruptRemain 초만 남은 상태로 당겨진다
+            silent = Mathf.Max(silent, deleteAfter - corruptRemain + (Time.time - corruptTime));
+        }
         if (silent < warnAfter)
         {
             SetWarning(false, 0f);
@@ -58,6 +65,13 @@ public class GarbageCollector : MonoBehaviour
         {
             manager.GameOver("[GC] 객체가 삭제되었다");
         }
+    }
+
+    // 가짜 코어가 호출: 다음 손뼉 전까지 삭제까지 remain 초만 남는다
+    public void Corrupt(float remain)
+    {
+        corruptTime = Time.time;
+        corruptRemain = remain;
     }
 
     private void SetWarning(bool on, float danger)

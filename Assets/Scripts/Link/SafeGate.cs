@@ -18,4 +18,11 @@ public class SafeGate : MonoBehaviour
         gateCollider.enabled = false;
         gateHeight.SetRaised(false, false);
     }
+
+    // 다시 닫기 (시간제한 센서가 사용)
+    public void Close()
+    {
+        gateCollider.enabled = true;
+        gateHeight.SetRaised(true, false);
+    }
 }

@@ -52,6 +52,20 @@ public class EchoSystem : MonoBehaviour
     public Color lowColor = new Color(1f, 0.6f, 0.3f);   // 저음으로 드러난 전선 색
     public Color highColor = new Color(0.85f, 1f, 1f);
 
+    // 과부하: 손뼉을 연달아 치면 렌더러에 부하가 쌓이고, 가득 차면 잠깐 아무 소리도 낼 수 없다 (발소리 포함)
+    public bool useOverload = false;     // 빌더가 스테이지 1부터 켠다
+    public float heatPerClap = 0.34f;    // 손뼉 한 번에 쌓이는 부하 (3번 연속이면 가득)
+    public float heatDecay = 0.15f;      // 1초에 식는 양
+    public float overloadDuration = 3f;  // 과부하로 먹통이 되는 시간
+    public Image heatFill;               // 화면 아래 부하 게이지 (가로 길이 = 부하)
+    private float heat;
+    private float overloadUntil = -999f;
+    public bool IsOverloaded { get { return Time.time < overloadUntil; } }
+
+    // 굳히기 횟수 제한 (-1 이면 무제한). 떨어지면 다시 채워진다
+    public int freezeCharges = -1;
+    private int freezeLeft;
+
     // 소리 파일 (AI 로 만든 효과음. 빌더가 Assets/Audio 에서 찾아 연결한다. 없으면 소리 없이 동작)
     public AudioClip clapClip;
     public AudioClip footstepClip;
@@ -77,7 +91,7 @@ public class EchoSystem : MonoBehaviour
         public float travelled; // 마지막으로 점을 찍은 뒤 이동한 거리
         public int bounces;     // 남은 반사 횟수
         public float speed;     // 이 줄기의 속력 (손뼉과 발소리가 다르다)
-        public bool viaReflector; // 마지막으로 튕긴 곳이 반사판인지 (센서는 이런 소리에만 반응)
+        public int reflections;   // 반사판을 연속으로 거친 횟수 (다른 벽에 튕기면 0 으로)
         public SoundFrequency frequency; // 소리의 높낮이
         public bool strong;     // 일부러 낸 큰 소리인지 (발소리는 false) → 귀신을 밀어낼 수 있는지
     }
@@ -123,8 +137,21 @@ public class EchoSystem : MonoBehaviour
         {
             return false;
         }
+        if (useOverload && IsOverloaded)
+        {
+            if (GameManager.instance != null) GameManager.instance.ShowNotice("[OVERLOAD] 렌더러 복구 중...");
+            return false;
+        }
 
         lastPlayerEchoTime = Time.time;
+        if (useOverload)
+        {
+            heat += heatPerClap;
+            if (heat >= 0.999f)
+            {
+                ForceOverload();
+            }
+        }
         SoundCore.DuckAll(); // 내 손뼉 소리에 코어 소리가 잠깐 묻힌다
         SoundFrequency current = allowFrequency ? frequency : SoundFrequency.Mid;
         PlayVoice(clapClip, 1f, current == SoundFrequency.Low ? 0.7f : current == SoundFrequency.High ? 1.5f : 1f);
@@ -141,6 +168,51 @@ public class EchoSystem : MonoBehaviour
                 break;
         }
         return true;
+    }
+
+    // 과부하 시작 (손뼉을 너무 많이 쳤거나, 가짜 코어를 밟았을 때)
+    public void ForceOverload()
+    {
+        heat = 1f;
+        overloadUntil = Time.time + overloadDuration;
+        if (GameManager.instance != null) GameManager.instance.ShowNotice("[OVERLOAD] 에코 렌더러 과부하: 잠시 아무것도 볼 수 없다");
+        if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.6f, 1f);
+    }
+
+    private void UpdateHeat()
+    {
+        if (!useOverload)
+        {
+            if (heatFill != null) heatFill.transform.parent.gameObject.SetActive(false);
+            return;
+        }
+
+        if (IsOverloaded)
+        {
+            heat = (overloadUntil - Time.time) / overloadDuration; // 과부하 중에는 게이지가 천천히 비워진다 (복구 진행)
+        }
+        else
+        {
+            heat = Mathf.Max(0f, heat - heatDecay * Time.deltaTime);
+        }
+
+        if (heatFill != null)
+        {
+            heatFill.transform.parent.gameObject.SetActive(true);
+            heatFill.rectTransform.localScale = new Vector3(Mathf.Clamp01(heat), 1f, 1f);
+            Color color = Color.Lerp(new Color(0.6f, 0.75f, 1f, 0.7f), new Color(1f, 0.3f, 0.3f, 0.9f), heat);
+            if (IsOverloaded && Mathf.Repeat(Time.time * 6f, 1f) < 0.5f)
+            {
+                color.a = 0.2f; // 과부하 중에는 깜빡인다
+            }
+            heatFill.color = color;
+        }
+    }
+
+    // 떨어지면 굳히기 횟수를 다시 채운다 (PlayerController.Fall 이 호출)
+    public void RefillFreeze()
+    {
+        freezeLeft = freezeCharges;
     }
 
     // 마우스 휠로 주파수를 한 단계 올리거나(+1) 내린다(-1)
@@ -167,6 +239,7 @@ public class EchoSystem : MonoBehaviour
     private void Start()
     {
         UpdateFrequencyText();
+        freezeLeft = freezeCharges;
     }
 
     private void UpdateFrequencyText()
@@ -210,6 +283,10 @@ public class EchoSystem : MonoBehaviour
     // 걸을 때 PlayerController 가 호출: 작은 발소리 (쿨타임 없음, 귀신을 밀어내지는 못함)
     public void EmitFootstep(Vector2 origin)
     {
+        if (useOverload && IsOverloaded)
+        {
+            return; // 과부하 중에는 발소리 에코도 꺼진다 (완전한 어둠)
+        }
         Emit(origin, footstepRays, footstepLifetime, false, footstepSpeed, footstepBounces);
         PlayVoice(footstepClip, footstepVolume, 1f);
     }
@@ -237,6 +314,8 @@ public class EchoSystem : MonoBehaviour
 
     private void Update()
     {
+        UpdateHeat();
+
         // 뒤에서부터 돌아야 중간에 지워도 순서가 꼬이지 않는다
         for (int i = waves.Count - 1; i >= 0; i--)
         {
@@ -267,7 +346,8 @@ public class EchoSystem : MonoBehaviour
             {
                 SoundHit soundHit = new SoundHit();
                 soundHit.strong = wave.strong;
-                soundHit.viaReflector = wave.viaReflector;
+                soundHit.viaReflector = wave.reflections > 0;
+                soundHit.reflections = wave.reflections;
                 soundHit.frequency = wave.frequency;
                 soundHit.point = hit.point;
                 receiver.OnSoundHit(soundHit);
@@ -275,7 +355,7 @@ public class EchoSystem : MonoBehaviour
 
             // 바로 직전에 반사판에서 꺾인 소리인지 표시한다
             // (다른 벽에 한 번 더 튕기면 지워진다 → 반사판에서 센서로 곧장 간 소리만 인정)
-            wave.viaReflector = hit.collider.GetComponent<SoundReflector>() != null;
+            wave.reflections = hit.collider.GetComponent<SoundReflector>() != null ? wave.reflections + 1 : 0;
 
             // 부딪힌 벽(또는 문)의 그 부분이 빛나며 형태가 드러난다
             EchoRevealable revealable = hit.collider.GetComponent<EchoRevealable>();
@@ -348,6 +428,12 @@ public class EchoSystem : MonoBehaviour
     // 손뼉(strong) 줄기마다 발판 한 장을 만들고, 그 줄기는 멈춘다 (발소리는 굳지 않는다)
     public bool TryFreeze()
     {
+        if (freezeCharges >= 0 && freezeLeft <= 0)
+        {
+            if (GameManager.instance != null) GameManager.instance.ShowNotice("더 이상 소리를 굳힐 수 없다 (떨어지면 다시 채워진다)");
+            return false;
+        }
+
         int made = 0;
         for (int i = waves.Count - 1; i >= 0; i--)
         {
@@ -364,6 +450,11 @@ public class EchoSystem : MonoBehaviour
         if (made > 0 && GlitchOverlay.instance != null)
         {
             GlitchOverlay.instance.Burst(0.12f, 0.4f);
+        }
+        if (made > 0 && freezeCharges >= 0)
+        {
+            freezeLeft--;
+            if (GameManager.instance != null) GameManager.instance.ShowNotice("굳히기 남음 " + freezeLeft + " / " + freezeCharges, frozenColor);
         }
         return made > 0;
     }

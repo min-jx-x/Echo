@@ -25,6 +25,27 @@ public static class ProceduralAudio
         return clip;
     }
 
+    // 가짜 코어의 소리: 진짜와 같은 틀이지만 신호음이 불규칙하게 끊기고 지직거린다
+    public static AudioClip CorruptHum()
+    {
+        int length = SampleRate * 2;
+        float[] data = new float[length];
+        System.Random random = new System.Random(7);
+        for (int i = 0; i < length; i++)
+        {
+            float t = (float)i / SampleRate;
+            float hum = 0.25f * Mathf.Sin(2f * Mathf.PI * 110f * t) + 0.12f * Mathf.Sin(2f * Mathf.PI * 233f * t);
+            float local = t % 0.5f;
+            bool dropout = ((int)(t * 8f) % 3) == 1; // 신호음이 가끔 빠진다
+            float blip = local < 0.09f && !dropout ? Mathf.Sin(2f * Mathf.PI * 830f * t) * (1f - local / 0.09f) * 0.5f : 0f;
+            float crackle = random.NextDouble() < 0.004 ? (float)(random.NextDouble() * 2 - 1) * 0.6f : 0f;
+            data[i] = hum + blip + crackle;
+        }
+        AudioClip clip = AudioClip.Create("Corrupt Hum (임시)", length, 1, SampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
     // GC 경고음: 짧고 높은 전자음
     public static AudioClip Beep()
     {
