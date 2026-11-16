@@ -14,6 +14,12 @@ public class FirstPersonCamera : MonoBehaviour
     public float yaw = 90f;             // 처음에는 북쪽(출구 쪽)을 본다
     public float pitch = 0f;
     public float maxPitch = 70f;        // 위아래로 볼 수 있는 최대 각도
+    public float bobAmount = 0.025f;    // 걸을 때 고개가 위아래로 흔들리는 정도
+    public float bobPerUnit = 3.2f;     // 1만큼 걸을 때 흔들림이 진행되는 정도 (걸음 박자)
+
+    private Vector3 basePosition;       // 원래 눈 위치
+    private float bobPhase;
+    private Rigidbody2D playerBody;
 
     // 바닥 평면 위에서 바라보는 방향 (이동 방향 계산에 쓴다)
     public Vector2 Forward2D
@@ -23,6 +29,11 @@ public class FirstPersonCamera : MonoBehaviour
 
     private void Start()
     {
+        basePosition = transform.localPosition;
+        if (player != null)
+        {
+            playerBody = player.GetComponent<Rigidbody2D>();
+        }
         ApplyRotation();
     }
 
@@ -42,6 +53,17 @@ public class FirstPersonCamera : MonoBehaviour
         }
 
         ApplyRotation();
+        ApplyHeadBob();
+    }
+
+    // 걷는 속도에 맞춰 눈높이가 살짝 오르내린다 (걸음마다 한 번씩)
+    private void ApplyHeadBob()
+    {
+        float moving = playerBody != null && playerBody.simulated ? playerBody.linearVelocity.magnitude : 0f;
+        bobPhase += moving * bobPerUnit * Time.deltaTime;
+        float strength = Mathf.Clamp01(moving / 2f);
+        float offset = Mathf.Sin(bobPhase) * bobAmount * strength;
+        transform.localPosition = basePosition + new Vector3(0f, 0f, -offset); // -Z 가 위
     }
 
     // 자동으로 걸어갈 때(방 전환) 걷는 방향으로 고개를 천천히 돌린다

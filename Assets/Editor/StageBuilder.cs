@@ -92,6 +92,7 @@ public static class StageBuilder
     private const string MaterialFolder = "Assets/Materials/Generated/";
     private const string LitMaterialPath = MaterialFolder + "BaseLit.mat";
     private const string EchoMaterialPath = MaterialFolder + "EchoDot.mat";
+    private const string GlowMaterialPath = MaterialFolder + "EchoGlow.mat";
     private const string BloomProfilePath = "Assets/Settings/StageVolume.asset";
 
     private const float WallHeight = 2.2f;   // 벽, 문 높이 (1인칭 눈높이 0.85 보다 높아야 벽 너머가 안 보인다)
@@ -542,6 +543,7 @@ public static class StageBuilder
         public GameObject dimOverlay; // 조작 중이 아닐 때 화면을 덮는 UI
         public HeightAnimator exitDoor; // 위쪽 벽 가운데의 출구 문 (클리어하면 열린다)
         public Color background;   // 카메라 배경색
+        public EchoRevealable floorReveal; // 빛이 없는 세계의 바닥 (에코로 조각조각 드러난다)
         public Color tint;         // 이 세계의 벽 색 (내 세계 = 푸른빛, 평행세계 = 붉은 보랏빛)
         public Color floorTint;    // 이 세계의 바닥 색
     }
@@ -596,6 +598,8 @@ public static class StageBuilder
 
         // 평행세계의 나는 소리로 세상을 본다: 모든 스테이지에 에코 시스템
         stage.echo = AddEchoSystem(stage.worlds[1]);
+        stage.echo.floor = stage.worlds[1].floorReveal;
+        stage.echo.wallColor = new Color(0.55f, 0.65f, 0.95f);
 
 
         // ---------- UI ----------
@@ -612,7 +616,7 @@ public static class StageBuilder
 
         CreateText(canvasTransform, "Goal Text", stageLabel + "  ·  " + goalMessage,
             34, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(1600f, 60f), Color.white);
-        stage.guideText = CreateText(canvasTransform, "Guide Text", "WASD 이동  ·  마우스 시점  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작  ·  Esc 커서",
+        stage.guideText = CreateText(canvasTransform, "Guide Text", "WASD 이동  ·  마우스 시점  ·  E 스위치  ·  Space 에코 / 공명  ·  Tab 세계 전환  ·  R 다시 시작  ·  Esc 커서",
             30, new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(1400f, 50f), new Color(1f, 1f, 1f, 0.8f));
         stage.controlText = CreateText(canvasTransform, "Control Text", "조작 중: 내 세계",
             32, new Vector2(0.5f, 0f), new Vector2(0f, 95f), new Vector2(600f, 50f), new Color(1f, 0.9f, 0.4f));
@@ -1036,8 +1040,21 @@ public static class StageBuilder
         stage.switcher.cameras = new[] { stage.worlds[0].camera, stage.worlds[1].camera };
         stage.glitch.cameras = new[] { stage.worlds[0].camera, stage.worlds[1].camera };
 
+        // 빛이 없는 세계의 보이는 물체(벽, 문, 스위치, 출구, 구덩이 등)는 소리에 닿으면 드러난다
+        foreach (Tint visible in stage.worlds[1].root.GetComponentsInChildren<Tint>(true))
+        {
+            if (visible.GetComponent<EchoRevealable>() == null && visible.GetComponent<PlayerController>() == null)
+            {
+                visible.gameObject.AddComponent<EchoRevealable>().glowMaterial = GetGlowMaterial();
+            }
+        }
+
         // 평행세계의 나에게 에코를 주고, 평행세계의 반전 물체는 상태가 바뀔 때 소리를 내게 한다
         stage.worlds[1].player.echo = stage.echo;
+
+        // 내 세계의 나: Space 로 평행세계의 같은 자리에 공명을 보낸다
+        stage.worlds[0].player.resonanceEcho = stage.echo;
+        stage.worlds[0].player.resonanceOffset = stage.worlds[1].root.position - stage.worlds[0].root.position;
         foreach (LinkedObject linked in stage.worlds[1].root.GetComponentsInChildren<LinkedObject>())
         {
             // 조명은 앞을 볼 수 없는 세계에서 소리를 내지 않는다
@@ -1113,6 +1130,13 @@ public static class StageBuilder
         GameObject floor = CreateBox(world.root, "Floor", Vector2.zero, new Vector2(9.5f, 11.5f), world.floorTint, 0.1f);
         Transform floorVisual = floor.transform.Find("Visual");
         floorVisual.localPosition = new Vector3(0f, 0f, 0.05f);
+        if (index == blackWorldIndex)
+        {
+            SplitVisual(floor, 10, 12); // 약 1칸 크기 타일로 나눠서 소리가 지나간 자리만 드러나게
+            world.floorReveal = floor.AddComponent<EchoRevealable>();
+            world.floorReveal.glowMaterial = GetGlowMaterial();
+            world.floorReveal.intensity = 1f; // 바닥은 벽보다 은은하게
+        }
 
         // 바깥 벽 (방 안쪽 크기: 가로 9, 세로 11)
         // 위쪽 벽: 가운데에 다음 방으로 가는 출구 문 (클리어하면 열린다)
@@ -1144,6 +1168,14 @@ public static class StageBuilder
     {
         GameObject wall = CreateBox(world.root, name, localPosition, size, world.tint, WallHeight);
         wall.AddComponent<BoxCollider2D>();
+
+        // 빛이 없는 세계: 벽을 1칸 단위 조각으로 나눈다 (소리가 닿은 부분만 빛나게)
+        if (world.index == blackWorldIndex)
+        {
+            int countX = size.x >= size.y ? Mathf.Max(1, Mathf.RoundToInt(size.x)) : 1;
+            int countY = size.x >= size.y ? 1 : Mathf.Max(1, Mathf.RoundToInt(size.y));
+            SplitVisual(wall, countX, countY);
+        }
     }
 
     // 방을 가로지르는 벽을 만들되, doorX 위치에 문 하나 크기의 틈을 남긴다
@@ -1343,6 +1375,10 @@ public static class StageBuilder
             AssetDatabase.CreateAsset(material, LitMaterialPath);
         }
 
+        // 발광(Emission)을 켜 둔다: 평소엔 검정(빛나지 않음), 에코가 닿은 조각만 EchoRevealable 이 색을 넣는다
+        material.EnableKeyword("_EMISSION");
+        material.SetColor("_EmissionColor", Color.black);
+
         // 반짝이는 하이라이트를 없앤다 (하이라이트가 빛 번짐으로 번져 눈부셨음)
         material.SetFloat("_Smoothness", 0f);
         material.SetFloat("_SpecularHighlights", 0f);
@@ -1366,6 +1402,32 @@ public static class StageBuilder
         material.SetColor("_BaseColor", new Color(3f, 3f, 3f, 1f));
         EditorUtility.SetDirty(material);
         AssetDatabase.SaveAssets();
+        return material;
+    }
+
+    // 에코 빛 껍데기 머티리얼: URP Unlit(조명 영향 없음) + 반투명 더하기 섞기(Additive)
+    // 검은 화면 위에 색이 더해지듯 빛나고, 투명도(알파)를 줄이면 서서히 사라진다
+    private static Material GetGlowMaterial()
+    {
+        Material material = AssetDatabase.LoadAssetAtPath<Material>(GlowMaterialPath);
+        if (material == null)
+        {
+            Directory.CreateDirectory(MaterialFolder);
+            material = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            AssetDatabase.CreateAsset(material, GlowMaterialPath);
+        }
+
+        material.SetFloat("_Surface", 1f); // 반투명
+        material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+        material.SetFloat("_DstBlend", (float)BlendMode.One); // 더하기: 겹칠수록 밝아진다
+        material.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+        material.SetFloat("_DstBlendAlpha", (float)BlendMode.One);
+        material.SetFloat("_ZWrite", 0f);
+        material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        material.SetOverrideTag("RenderType", "Transparent");
+        material.renderQueue = (int)RenderQueue.Transparent;
+        material.SetColor("_BaseColor", Color.white);
+        EditorUtility.SetDirty(material);
         return material;
     }
 
@@ -1641,6 +1703,30 @@ public static class StageBuilder
 
         box.AddComponent<Tint>().Color = color;
         return box;
+    }
+
+    // 보이는 상자(Visual)를 countX x countY 조각으로 나눈다 (에코가 닿은 부분만 빛나게 하려고)
+    // 충돌(루트의 2D 콜라이더)은 그대로 하나다
+    private static void SplitVisual(GameObject box, int countX, int countY)
+    {
+        Transform visual = box.transform.Find("Visual");
+        Vector3 scale = visual.localScale;
+        float z = visual.localPosition.z;
+
+        for (int x = 0; x < countX; x++)
+        {
+            for (int y = 0; y < countY; y++)
+            {
+                GameObject piece = Object.Instantiate(visual.gameObject, box.transform);
+                piece.name = "Visual Piece";
+                piece.transform.localScale = new Vector3(scale.x / countX, scale.y / countY, scale.z);
+                piece.transform.localPosition = new Vector3(-0.5f + (x + 0.5f) / countX, -0.5f + (y + 0.5f) / countY, z);
+            }
+        }
+        Object.DestroyImmediate(visual.gameObject);
+
+        // 새 조각들에도 색을 다시 입힌다
+        box.GetComponent<Tint>().Apply();
     }
 
     // 솟았다 내려가는 상자 (문, 그림자 문, 금고 문)

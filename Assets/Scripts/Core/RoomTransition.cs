@@ -20,7 +20,7 @@ public class RoomTransition : MonoBehaviour
     public Vector3[] arrivalPoints;     // 다음 방에서 캐릭터가 서 있어야 할 자리 (다음 씬의 시작 위치와 같다)
     public GameObject[] dimOverlays;    // 조작 중이 아닌 세계를 덮는 판
     public bool[] nextDimmed;           // 다음 방이 시작될 때 각 세계가 어둡게 덮여 있는지 (넘어가는 순간 바뀌지 않게 미리 맞춘다)
-    public float walkSpeed = 4f;
+    public float walkSpeed = 2.4f; // 플레이어 걷는 속도와 같게
     public string nextScene;
     public float roomPitch = 12f;       // 방과 방 사이 거리 (다음 방은 위쪽으로 이만큼 떨어져 있다)
     public float moveDuration = 1.8f;

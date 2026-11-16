@@ -13,6 +13,7 @@ public class EchoSystem : MonoBehaviour
     public float lifetime = 1.1f;       // 음파가 살아 있는 시간 (속력 x 시간 = 닿는 거리)
     public int maxBounces = 2;          // 최대 반사 횟수
     public float cooldown = 0.8f;       // 플레이어가 연속으로 소리를 낼 수 있는 간격
+    public float resonanceCooldown = 2.5f; // 내 세계에서 보내는 공명의 간격
     public float dotSpacing = 0.12f;    // 지나간 자리에 점을 찍는 간격
 
     // 발소리: 걸을 때 자동으로 나는 작은 소리 (바로 주변만 보인다)
@@ -20,8 +21,15 @@ public class EchoSystem : MonoBehaviour
     public float footstepLifetime = 0.35f;  // 짧을수록 가까운 곳만 보인다 (스테이지가 뒤로 갈수록 짧게)
 
     // 점이 남아 있는 시간 (길수록 벽 모양을 기억하기 쉽다)
-    public float wallDotLife = 1.6f;
+    public float wallDotLife = 1.6f;     // 소리가 닿은 형태가 남아 있는 시간
     public float floorDotLife = 0.6f;
+
+    // 표현 방식: 소리가 닿은 벽·바닥·장치의 "형태"가 빛났다가 사라진다 (EchoRevealable)
+    public EchoRevealable floor;         // 이 세계의 바닥 (조각으로 나뉘어 있다)
+    public Color floorColor = new Color(0.25f, 0.32f, 0.5f);
+    public float wallRevealRadius = 0.9f;  // 벽에 닿은 지점에서 이 반경 안의 벽 조각이 드러난다
+    public float floorRevealRadius = 0.7f; // 소리가 지나간 자리 주변의 바닥 조각이 드러난다
+    public bool showDots = false;          // 예전 점 표현도 같이 보일지
 
     public Color waveColor = new Color(0.70f, 0.80f, 1.00f, 0.5f);
     public Color wallColor = new Color(0.90f, 0.95f, 1.00f, 1f);
@@ -50,6 +58,7 @@ public class EchoSystem : MonoBehaviour
     private ParticleSystem particles;
     private ContactFilter2D solidFilter;
     private float lastPlayerEchoTime = -999f;
+    private float lastResonanceTime = -999f;
 
     private void Awake()
     {
@@ -70,6 +79,22 @@ public class EchoSystem : MonoBehaviour
 
         lastPlayerEchoTime = Time.time;
         Emit(origin, rayCount, lifetime, true);
+        Debug.Log("[Echo] Space 에코 발생: " + origin);
+        return true;
+    }
+
+    // 공명: 내 세계에서 Space 를 누르면, 평행세계의 같은 위치에서 크고 넓은 소리가 울린다
+    // (내 세계는 보이지만 저쪽은 안 보이므로, 내가 저쪽의 나를 위해 주변을 비춰 주는 협동 장치)
+    public bool TryEmitResonance(Vector2 origin)
+    {
+        if (Time.time - lastResonanceTime < resonanceCooldown)
+        {
+            return false;
+        }
+
+        lastResonanceTime = Time.time;
+        Emit(origin, Mathf.RoundToInt(rayCount * 1.5f), lifetime * 1.3f, true);
+        Debug.Log("[Echo] 공명 발생 (평행세계): " + origin);
         return true;
     }
 
@@ -122,9 +147,16 @@ public class EchoSystem : MonoBehaviour
         RaycastHit2D hit;
         if (FindSolidHit(wave.position, wave.direction, step, out hit))
         {
-            // 부딪힌 자리는 크고 오래 남는 점 → 벽의 윤곽이 드러난다
-            // 소리는 평면 위로 퍼지지만, 1인칭에서 벽면이 보이도록 점을 벽의 여러 높이에 흩뿌린다
-            EmitDot(hit.point, ColorOfSolid(hit.collider), wave.strong ? 0.14f : 0.1f, wallDotLife, Random.Range(0.05f, wallDotMaxHeight));
+            // 부딪힌 벽(또는 문)의 그 부분이 빛나며 형태가 드러난다
+            EchoRevealable revealable = hit.collider.GetComponent<EchoRevealable>();
+            if (revealable != null)
+            {
+                revealable.Reveal(hit.point, ColorOfSolid(hit.collider), wallRevealRadius, wallDotLife);
+            }
+            if (showDots)
+            {
+                EmitDot(hit.point, ColorOfSolid(hit.collider), wave.strong ? 0.14f : 0.1f, wallDotLife, Random.Range(0.05f, wallDotMaxHeight));
+            }
 
             wave.position = hit.point + hit.normal * 0.02f;               // 벽 안으로 파고들지 않게 살짝 띄운다
             wave.direction = Vector2.Reflect(wave.direction, hit.normal); // 입사각 = 반사각
@@ -135,13 +167,38 @@ public class EchoSystem : MonoBehaviour
             wave.position += wave.direction * step;
         }
 
-        // 지나간 자리에는 작고 짧게 남는 점 (바닥의 출구, 구덩이 등은 색이 다르게 보인다)
+        // 지나간 자리: 바닥과 그 위의 장치(출구, 구덩이, 스위치, 다리)가 드러난다
         wave.travelled += step;
         if (wave.travelled >= dotSpacing)
         {
             wave.travelled = 0f;
-            // 발소리 점은 Space 소리보다 작게 그린다
-            EmitDot(wave.position, ColorOfFloor(wave.position, wave.origin, wave.strong), wave.strong ? 0.1f : 0.06f, floorDotLife, FloorDotHeight);
+            RevealFloor(wave);
+        }
+    }
+
+    // 소리가 지나가는 자리의 바닥 조각과, 그 자리에 있는 장치들을 드러낸다
+    private void RevealFloor(Wave wave)
+    {
+        float life = wallDotLife * 0.8f;
+        if (floor != null)
+        {
+            floor.Reveal(wave.position, floorColor, floorRevealRadius, life);
+        }
+
+        // 바닥에 놓인 것들 (출구, 구덩이, 스위치, 발판, 다리). 색은 ColorOfFloor 와 같은 규칙
+        Color color = ColorOfFloor(wave.position, wave.origin, wave.strong);
+        foreach (Collider2D hit in Physics2D.OverlapPointAll(wave.position))
+        {
+            EchoRevealable revealable = hit.GetComponent<EchoRevealable>();
+            if (revealable != null && revealable != floor)
+            {
+                revealable.Reveal(wave.position, color, floorRevealRadius, life);
+            }
+        }
+
+        if (showDots)
+        {
+            EmitDot(wave.position, color, wave.strong ? 0.1f : 0.06f, floorDotLife, FloorDotHeight);
         }
     }
 

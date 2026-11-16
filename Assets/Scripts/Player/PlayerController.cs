@@ -7,14 +7,17 @@ using UnityEngine.InputSystem;
 public class PlayerController : MonoBehaviour
 {
     public int worldIndex;             // 0 = 내 세계, 1 = 평행세계
-    public float speed = 5f;           // 이동 속력
+    public float speed = 2.4f;         // 이동 속력 (사람이 걷는 느낌)
+    public float acceleration = 12f;   // 출발·멈춤이 부드러워지는 정도 (클수록 즉각적)
     public float interactRange = 1.6f; // 상호작용 가능한 거리
     public FirstPersonCamera view;     // 1인칭 시점 (바라보는 방향 기준으로 이동·상호작용)
     public bool isControlled;          // 현재 조작 중인 플레이어인지
     public bool mirrorX;               // 거울 이동: 좌우 입력을 반대로 받는다 (PlayerSwitcher 가 정한다)
     public PlayerController counterpart; // 반대편 세계의 나 (추락 충격을 전달할 대상)
     public EchoSystem echo;              // 이 세계의 에코 시스템 (없으면 Space 로 소리를 낼 수 없다)
-    public float footstepInterval = 0.8f; // 이만큼 걸을 때마다 발소리 에코가 난다
+    public EchoSystem resonanceEcho;     // 내 세계 전용: Space 를 누르면 평행세계의 같은 위치에 공명을 보낸다
+    public Vector3 resonanceOffset;      // 내 세계 → 평행세계 좌표 차이
+    public float footstepInterval = 1.0f; // 이만큼 걸을 때마다 발소리 에코가 난다 (한 걸음)
 
     public float knockbackSpeed = 6f;     // 충격으로 밀려나는 속력
     public float knockbackTime = 0.3f;    // 밀려나는 시간 (속력 x 시간 = 밀려나는 거리)
@@ -88,7 +91,9 @@ public class PlayerController : MonoBehaviour
         }
 
         // 대각선 이동이 더 빨라지지 않도록 정규화(크기 1)한 뒤 속력을 곱한다
-        playerRigidbody.linearVelocity = direction.normalized * speed;
+        // 원하는 속도로 바로 바뀌지 않고 서서히 가속·감속한다 (사람이 걷기 시작하고 멈추는 느낌)
+        Vector2 targetVelocity = direction.normalized * speed;
+        playerRigidbody.linearVelocity = Vector2.MoveTowards(playerRigidbody.linearVelocity, targetVelocity, acceleration * Time.deltaTime);
 
         // 발소리: 에코가 있는 세계에서 걸으면 일정 거리마다 작은 소리가 나서 바로 주변이 보인다
         if (echo != null && direction != Vector2.zero)
@@ -111,10 +116,22 @@ public class PlayerController : MonoBehaviour
             }
         }
 
-        // Space 키: 소리를 내서 에코로 주변을 파악한다 (에코가 있는 세계에서만)
-        if (keyboard.spaceKey.wasPressedThisFrame && echo != null)
+        // Space 키
+        //  - 평행세계: 소리를 내서 에코로 주변을 파악한다
+        //  - 내 세계: 평행세계의 같은 자리에 공명을 보낸다 (Tab 으로 넘어가면 그 주변이 보인다)
+        if (keyboard.spaceKey.wasPressedThisFrame)
         {
-            echo.TryEmitFromPlayer(transform.position);
+            if (echo != null)
+            {
+                echo.TryEmitFromPlayer(transform.position);
+            }
+            else if (resonanceEcho != null && resonanceEcho.TryEmitResonance(transform.position + resonanceOffset))
+            {
+                if (GameManager.instance != null)
+                {
+                    GameManager.instance.ShowNotice("평행세계에 울림이 전해졌다");
+                }
+            }
         }
 
         // Q 키: 가까이 있는 숫자 다이얼을 한 칸 내린다
