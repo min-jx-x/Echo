@@ -1,0 +1,66 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+// 1인칭 시점 카메라 (플레이어의 눈 위치에 붙어 있다)
+// 이 게임의 바닥은 XY 평면이고 카메라 쪽(-Z)이 "위"다.
+//  - yaw(좌우 회전): 바닥 평면 위에서 바라보는 방향. 0도 = +X(오른쪽), 90도 = +Y(북쪽, 출구 방향)
+//  - pitch(위아래 회전): 위(-Z)를 볼수록 +, 아래를 볼수록 -
+// 마우스를 좌우로 움직이면 yaw, 위아래로 움직이면 pitch 가 바뀌고,
+// 두 각도로 바라보는 방향 벡터를 만들어 Quaternion.LookRotation 으로 카메라를 돌린다
+public class FirstPersonCamera : MonoBehaviour
+{
+    public PlayerController player;     // 이 카메라의 주인 (조작 중일 때만 마우스를 받는다)
+    public float sensitivity = 0.12f;   // 마우스 감도 (멀미가 나면 낮춘다)
+    public float yaw = 90f;             // 처음에는 북쪽(출구 쪽)을 본다
+    public float pitch = 0f;
+    public float maxPitch = 70f;        // 위아래로 볼 수 있는 최대 각도
+
+    // 바닥 평면 위에서 바라보는 방향 (이동 방향 계산에 쓴다)
+    public Vector2 Forward2D
+    {
+        get { return new Vector2(Mathf.Cos(yaw * Mathf.Deg2Rad), Mathf.Sin(yaw * Mathf.Deg2Rad)); }
+    }
+
+    private void Start()
+    {
+        ApplyRotation();
+    }
+
+    // 플레이어 이동(Update)이 끝난 뒤에 시점을 맞춘다
+    private void LateUpdate()
+    {
+        bool stopped = GameManager.instance != null && (GameManager.instance.isCleared || GameManager.instance.isGameOver);
+        bool canLook = player != null && player.isControlled && !stopped
+            && Cursor.lockState == CursorLockMode.Locked && Mouse.current != null;
+
+        if (canLook)
+        {
+            Vector2 delta = Mouse.current.delta.ReadValue();
+            yaw -= delta.x * sensitivity;   // 마우스 오른쪽 = 오른쪽으로 돈다 (위에서 볼 때 시계 방향 = 각도 감소)
+            pitch += delta.y * sensitivity; // 마우스 위 = 위를 본다
+            pitch = Mathf.Clamp(pitch, -maxPitch, maxPitch);
+        }
+
+        ApplyRotation();
+    }
+
+    // 자동으로 걸어갈 때(방 전환) 걷는 방향으로 고개를 천천히 돌린다
+    public void TurnTowards(Vector2 direction, float deltaTime)
+    {
+        if (direction.sqrMagnitude < 0.0001f)
+        {
+            return;
+        }
+        float targetYaw = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+        yaw = Mathf.MoveTowardsAngle(yaw, targetYaw, 240f * deltaTime);
+        pitch = Mathf.MoveTowards(pitch, 0f, 90f * deltaTime);
+    }
+
+    private void ApplyRotation()
+    {
+        float y = yaw * Mathf.Deg2Rad;
+        float p = pitch * Mathf.Deg2Rad;
+        Vector3 forward = new Vector3(Mathf.Cos(y) * Mathf.Cos(p), Mathf.Sin(y) * Mathf.Cos(p), -Mathf.Sin(p));
+        transform.rotation = Quaternion.LookRotation(forward, Vector3.back); // 위쪽 = -Z
+    }
+}

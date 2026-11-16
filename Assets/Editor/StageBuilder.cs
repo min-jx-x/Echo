@@ -26,8 +26,8 @@ public static class StageBuilder
         BuildLightReversal, // 불 반전, 그림자 문
         BuildBridge,        // 교차 실체화 발판, 구덩이
         BuildEcho,          // 완전 암흑, 에코
-        BuildGhost,         // 보이지 않는 귀신
-        BuildMirror,        // 거울 이동 (Tab 잠김)
+        // BuildGhost,      // 보이지 않는 귀신 (스토리 정리로 제외. 코드는 남겨 둠)
+        // BuildMirror,     // 거울 이동 (1인칭에서 너무 어려워 제외. 코드는 남겨 둠)
         BuildSafe,          // 최종: 학번 금고
     };
 
@@ -56,7 +56,6 @@ public static class StageBuilder
         "둘로 나뉘어 있던 숫자가, 하나가 된다.",
         "\"보이지 않아도 괜찮았어. 네가 보고 있었으니까.\"",
         "\"나도. 네가 들어 줘서, 여기까지 왔어.\"",
-        "나를 쫓던 그림자는,\n예전에 이 게임을 만들다 포기했던 나였다.",
         "[SYSTEM] Loop terminated. Build succeeded.",
         "모니터 너머로, 실습실의 아침이 밝아 온다.",
         PlayerName + "  ·  " + StudentId + "\n\n플레이해 주셔서 감사합니다",
@@ -95,7 +94,8 @@ public static class StageBuilder
     private const string EchoMaterialPath = MaterialFolder + "EchoDot.mat";
     private const string BloomProfilePath = "Assets/Settings/StageVolume.asset";
 
-    private const float WallHeight = 0.8f;   // 벽, 문 높이
+    private const float WallHeight = 2.2f;   // 벽, 문 높이 (1인칭 눈높이 0.85 보다 높아야 벽 너머가 안 보인다)
+    private const float EyeHeight = 0.85f;   // 1인칭 카메라 높이
     private const float CameraTilt = 32f;    // 카메라가 수직에서 기울어진 각도 (0 = 탑뷰, 클수록 쿼터뷰)
     private const float CameraDistance = 19f;
 
@@ -541,6 +541,7 @@ public static class StageBuilder
         public PlayerController player;
         public GameObject dimOverlay; // 조작 중이 아닐 때 화면을 덮는 UI
         public HeightAnimator exitDoor; // 위쪽 벽 가운데의 출구 문 (클리어하면 열린다)
+        public Color background;   // 카메라 배경색
         public Color tint;         // 이 세계의 벽 색 (내 세계 = 푸른빛, 평행세계 = 붉은 보랏빛)
         public Color floorTint;    // 이 세계의 바닥 색
     }
@@ -596,10 +597,6 @@ public static class StageBuilder
         // 평행세계의 나는 소리로 세상을 본다: 모든 스테이지에 에코 시스템
         stage.echo = AddEchoSystem(stage.worlds[1]);
 
-        // 화면 분할: 왼쪽 절반 = 내 세계, 오른쪽 절반 = 평행세계
-        stage.worlds[0].camera.rect = new Rect(0f, 0f, 0.5f, 1f);
-        stage.worlds[1].camera.rect = new Rect(0.5f, 0f, 0.5f, 1f);
-        stage.worlds[0].camera.gameObject.AddComponent<AudioListener>();
 
         // ---------- UI ----------
         GameObject canvasObject = new GameObject("Canvas");
@@ -615,12 +612,8 @@ public static class StageBuilder
 
         CreateText(canvasTransform, "Goal Text", stageLabel + "  ·  " + goalMessage,
             34, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(1600f, 60f), Color.white);
-        stage.guideText = CreateText(canvasTransform, "Guide Text", "WASD 이동  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작",
+        stage.guideText = CreateText(canvasTransform, "Guide Text", "WASD 이동  ·  마우스 시점  ·  E 스위치  ·  Space 에코(평행세계)  ·  Tab 세계 전환  ·  R 다시 시작  ·  Esc 커서",
             30, new Vector2(0.5f, 0f), new Vector2(0f, 40f), new Vector2(1400f, 50f), new Color(1f, 1f, 1f, 0.8f));
-        CreateText(canvasTransform, "Mine Label", "내 세계",
-            30, new Vector2(0.25f, 1f), new Vector2(0f, -100f), new Vector2(400f, 50f), MineColor);
-        CreateText(canvasTransform, "Parallel Label", "평행세계",
-            30, new Vector2(0.75f, 1f), new Vector2(0f, -100f), new Vector2(400f, 50f), ParallelColor);
         stage.controlText = CreateText(canvasTransform, "Control Text", "조작 중: 내 세계",
             32, new Vector2(0.5f, 0f), new Vector2(0f, 95f), new Vector2(600f, 50f), new Color(1f, 0.9f, 0.4f));
 
@@ -628,23 +621,14 @@ public static class StageBuilder
         stage.gameManager.noticeText = CreateText(canvasTransform, "Notice Text", "",
             40, new Vector2(0.5f, 0.5f), new Vector2(0f, 200f), new Vector2(1400f, 60f), new Color(1f, 0.45f, 0.45f));
 
-        // 조작 중이 아닐 때 그 세계 화면을 어둡게 덮는 판 (화면 절반 크기의 UI)
-        foreach (World world in stage.worlds)
-        {
-            world.dimOverlay = CreateHalfScreenImage(canvasTransform, "Dim Overlay " + world.index, world.index, new Color(0f, 0f, 0f, 0.55f), null).gameObject;
-        }
-
-        // 화면 가운데 구분선
-        GameObject divider = new GameObject("Divider");
-        divider.transform.SetParent(canvasTransform, false);
-        Image dividerImage = divider.AddComponent<Image>();
-        dividerImage.color = new Color(1f, 1f, 1f, 0.6f);
-        dividerImage.raycastTarget = false;
-        RectTransform dividerRect = divider.GetComponent<RectTransform>();
-        dividerRect.anchorMin = new Vector2(0.5f, 0f);
-        dividerRect.anchorMax = new Vector2(0.5f, 1f);
-        dividerRect.sizeDelta = new Vector2(4f, 0f);
-        dividerRect.anchoredPosition = Vector2.zero;
+        // 1인칭 조준점 (E 로 상호작용할 방향)
+        GameObject crosshair = new GameObject("Crosshair");
+        crosshair.transform.SetParent(canvasTransform, false);
+        Image crosshairImage = crosshair.AddComponent<Image>();
+        crosshairImage.color = new Color(1f, 1f, 1f, 0.6f);
+        crosshairImage.raycastTarget = false;
+        RectTransform crosshairRect = crosshair.GetComponent<RectTransform>();
+        crosshairRect.sizeDelta = new Vector2(6f, 6f);
 
         // 클리어 UI (평소에는 꺼져 있다가 클리어 시 켜짐)
         GameObject clearUI = new GameObject("Clear UI");
@@ -661,7 +645,7 @@ public static class StageBuilder
             34, new Vector2(0.5f, 0.5f), new Vector2(0f, -60f), new Vector2(1200f, 60f), Color.white);
 
         stage.gameManager.clearUI = clearUI;
-        stage.glitch = AddGlitchOverlay(canvasTransform, stage.worlds[0].camera, stage.worlds[1].camera);
+        stage.glitch = AddGlitchOverlay(canvasTransform); // 카메라는 플레이어가 만들어진 뒤 FinishStage 에서 연결
         stage.glitch.burstOnStart = true;
         return stage;
     }
@@ -807,7 +791,7 @@ public static class StageBuilder
     private static void AddRoomTransition(Stage stage, string nextScenePath)
     {
         RoomTransition transition = stage.gameManager.gameObject.AddComponent<RoomTransition>();
-        transition.cameras = new[] { stage.worlds[0].camera, stage.worlds[1].camera };
+        transition.cameras = new Camera[0]; // 1인칭: 카메라가 캐릭터에 붙어 있어서 따로 옮기지 않는다
         transition.exitDoors = new[] { stage.worlds[0].exitDoor, stage.worlds[1].exitDoor };
         transition.nextScene = stage.gameManager.nextSceneName;
         transition.roomPitch = RoomPitch;
@@ -1049,6 +1033,8 @@ public static class StageBuilder
         stage.switcher.players = new[] { stage.worlds[0].player, stage.worlds[1].player };
         stage.switcher.dimOverlays = new[] { stage.worlds[0].dimOverlay, stage.worlds[1].dimOverlay };
         stage.switcher.controlText = stage.controlText;
+        stage.switcher.cameras = new[] { stage.worlds[0].camera, stage.worlds[1].camera };
+        stage.glitch.cameras = new[] { stage.worlds[0].camera, stage.worlds[1].camera };
 
         // 평행세계의 나에게 에코를 주고, 평행세계의 반전 물체는 상태가 바뀔 때 소리를 내게 한다
         stage.worlds[1].player.echo = stage.echo;
@@ -1117,23 +1103,8 @@ public static class StageBuilder
         world.root = new GameObject("World " + index + " (" + worldName + ")").transform;
         world.root.position = origin;
 
-        // 원근 카메라: 방 중심을 비스듬히 내려다본다 (탑뷰와 쿼터뷰의 중간)
-        GameObject cameraObject = new GameObject("Camera " + index);
-        cameraObject.transform.SetParent(world.root, false);
-        float tilt = CameraTilt * Mathf.Deg2Rad;
-        Vector3 lookTarget = new Vector3(0f, 0.4f, 0f);
-        cameraObject.transform.localPosition = lookTarget + new Vector3(0f, -Mathf.Sin(tilt), -Mathf.Cos(tilt)) * CameraDistance;
-        cameraObject.transform.LookAt(world.root.TransformPoint(lookTarget), Vector3.up);
-
-        Camera camera = cameraObject.AddComponent<Camera>();
-        camera.orthographic = false;
-        camera.fieldOfView = 40f;
-        camera.nearClipPlane = 0.3f;
-        camera.farClipPlane = 60f;
-        camera.clearFlags = CameraClearFlags.SolidColor;
-        camera.backgroundColor = backgroundColor;
-        camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
-        world.camera = camera;
+        // 카메라는 AddPlayer 에서 플레이어의 눈 위치에 붙인다 (1인칭)
+        world.background = backgroundColor;
 
         world.tint = index == 0 ? new Color(0.55f, 0.62f, 0.80f) : new Color(0.72f, 0.52f, 0.75f);
         world.floorTint = index == 0 ? new Color(0.22f, 0.25f, 0.33f) : new Color(0.29f, 0.20f, 0.31f);
@@ -1610,9 +1581,7 @@ public static class StageBuilder
         GameObject playerObject = new GameObject("Player " + world.index);
         playerObject.transform.SetParent(world.root, false);
         playerObject.transform.localPosition = localPosition;
-        CreateCapsuleVisual(playerObject.transform, 0.7f, 1f, 0f);
-
-        // 내 세계의 나 = 하늘색 / 평행세계의 나 = 분홍빛 (화면 위 이름표 색과 같다)
+        // 1인칭이라 자기 몸은 그리지 않는다 (Tint 는 추락·충격 연출 코드와의 호환을 위해 남김)
         playerObject.AddComponent<Tint>().Color = world.index == 0 ? new Color(0.22f, 0.48f, 0.62f) : new Color(0.62f, 0.30f, 0.50f);
 
         Rigidbody2D playerRigidbody = playerObject.AddComponent<Rigidbody2D>();
@@ -1626,6 +1595,23 @@ public static class StageBuilder
         PlayerController player = playerObject.AddComponent<PlayerController>();
         player.worldIndex = world.index;
         world.player = player;
+
+        // 1인칭 카메라: 플레이어 눈 위치(바닥에서 EyeHeight 위 = -Z 방향)에 붙인다
+        GameObject cameraObject = new GameObject("Camera " + world.index);
+        cameraObject.transform.SetParent(playerObject.transform, false);
+        cameraObject.transform.localPosition = new Vector3(0f, 0f, -EyeHeight);
+        Camera camera = cameraObject.AddComponent<Camera>();
+        camera.fieldOfView = 70f;
+        camera.nearClipPlane = 0.05f;
+        camera.farClipPlane = 60f;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = world.background;
+        camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
+        cameraObject.AddComponent<AudioListener>();
+        FirstPersonCamera view = cameraObject.AddComponent<FirstPersonCamera>();
+        view.player = player;
+        player.view = view;
+        world.camera = camera;
 
         // 어두운 곳에서는 플레이어 주변만 살짝 보인다 (완전 암흑 세계에서는 자기 몸만 겨우 보인다)
         bool black = world.index == blackWorldIndex;

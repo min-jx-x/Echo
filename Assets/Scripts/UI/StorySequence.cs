@@ -26,6 +26,9 @@ public class StorySequence : MonoBehaviour
 
     private void Start()
     {
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+
         lineText.text = "";
         if (promptText != null)
         {

@@ -193,13 +193,26 @@ public class RoomTransition : MonoBehaviour
     // 캐릭터를 첫 지점, 둘째 지점 순서로 일정한 속도로 옮긴다
     private IEnumerator Walk(Transform player, Vector3 first, Vector3 second)
     {
+        FirstPersonCamera view = player.GetComponentInChildren<FirstPersonCamera>();
         foreach (Vector3 point in new[] { first, second })
         {
             while ((player.position - point).sqrMagnitude > 0.0001f)
             {
+                Vector3 step = point - player.position;
+                if (view != null)
+                {
+                    view.TurnTowards(new Vector2(step.x, step.y), Time.deltaTime); // 걷는 방향을 바라본다
+                }
                 player.position = Vector3.MoveTowards(player.position, point, walkSpeed * Time.deltaTime);
                 yield return null;
             }
+        }
+
+        // 다음 방은 북쪽을 바라보며 시작하므로, 도착하면 정면(북쪽)을 보게 맞춘다
+        while (view != null && Mathf.Abs(Mathf.DeltaAngle(view.yaw, 90f)) > 0.5f)
+        {
+            view.TurnTowards(Vector2.up, Time.deltaTime);
+            yield return null;
         }
     }
 

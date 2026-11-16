@@ -8,7 +8,8 @@ using UnityEngine.UI;
 public class PlayerSwitcher : MonoBehaviour
 {
     public PlayerController[] players; // [0] = 내 세계, [1] = 평행세계
-    public GameObject[] dimOverlays;   // 각 세계를 어둡게 덮는 판
+    public GameObject[] dimOverlays;   // 각 세계를 어둡게 덮는 판 (1인칭에서는 쓰지 않음)
+    public Camera[] cameras;           // 각 세계의 1인칭 카메라 (조작 중인 쪽만 켠다 = 화면 전체가 그 세계)
     public Text controlText;           // "조작 중: ..." 표시용 텍스트
     public bool mirrorMode;            // 거울 이동 스테이지인지
 
@@ -31,6 +32,12 @@ public class PlayerSwitcher : MonoBehaviour
             // 0 -> 1, 1 -> 0
             currentIndex = 1 - currentIndex;
             Apply();
+
+            // 세계가 바뀌는 순간 짧은 글리치
+            if (GlitchOverlay.instance != null)
+            {
+                GlitchOverlay.instance.Burst(0.15f, 0.5f);
+            }
         }
     }
 
@@ -44,9 +51,20 @@ public class PlayerSwitcher : MonoBehaviour
             players[i].isControlled = isCurrent;
             players[i].mirrorX = mirrorMode && i == 1;
 
-            if (i < dimOverlays.Length && dimOverlays[i] != null)
+            if (dimOverlays != null && i < dimOverlays.Length && dimOverlays[i] != null)
             {
                 dimOverlays[i].SetActive(!isCurrent);
+            }
+
+            // 1인칭: 조작 중인 세계의 카메라만 화면에 그린다. 소리도 그 카메라로 듣는다
+            if (cameras != null && i < cameras.Length && cameras[i] != null)
+            {
+                cameras[i].enabled = isCurrent;
+                AudioListener listener = cameras[i].GetComponent<AudioListener>();
+                if (listener != null)
+                {
+                    listener.enabled = isCurrent;
+                }
             }
         }
 

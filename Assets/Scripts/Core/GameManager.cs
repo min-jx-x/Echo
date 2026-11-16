@@ -48,6 +48,15 @@ public class GameManager : MonoBehaviour
         {
             noticeText.text = "";
         }
+
+        // 1인칭: 마우스 커서를 화면 가운데에 잠그고 숨긴다
+        LockCursor(true);
+    }
+
+    private void LockCursor(bool locked)
+    {
+        Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+        Cursor.visible = !locked;
     }
 
     // 화면 가운데에 알림 문구를 잠깐 보여 준다 (예: 추락했을 때)
@@ -78,6 +87,16 @@ public class GameManager : MonoBehaviour
         if (keyboard == null)
         {
             return;
+        }
+
+        // Esc: 커서 풀기 / 화면 클릭: 다시 잠그기
+        if (keyboard.escapeKey.wasPressedThisFrame)
+        {
+            LockCursor(false);
+        }
+        if (Cursor.lockState != CursorLockMode.Locked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            LockCursor(true);
         }
 
         // R 키를 누르면 현재 스테이지를 처음부터 다시 시작 (다음 방으로 넘어가는 중에는 막는다)

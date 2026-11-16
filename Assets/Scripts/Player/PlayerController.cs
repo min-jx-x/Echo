@@ -8,7 +8,8 @@ public class PlayerController : MonoBehaviour
 {
     public int worldIndex;             // 0 = 내 세계, 1 = 평행세계
     public float speed = 5f;           // 이동 속력
-    public float interactRange = 1.2f; // 상호작용 가능한 거리
+    public float interactRange = 1.6f; // 상호작용 가능한 거리
+    public FirstPersonCamera view;     // 1인칭 시점 (바라보는 방향 기준으로 이동·상호작용)
     public bool isControlled;          // 현재 조작 중인 플레이어인지
     public bool mirrorX;               // 거울 이동: 좌우 입력을 반대로 받는다 (PlayerSwitcher 가 정한다)
     public PlayerController counterpart; // 반대편 세계의 나 (추락 충격을 전달할 대상)
@@ -64,12 +65,21 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
-        // WASD / 방향키 입력을 방향 벡터로 변환
-        Vector2 direction = Vector2.zero;
-        if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) direction.y += 1f;
-        if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) direction.y -= 1f;
-        if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) direction.x += 1f;
-        if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) direction.x -= 1f;
+        // WASD / 방향키 입력 (x = 좌우, y = 앞뒤)
+        Vector2 input = Vector2.zero;
+        if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) input.y += 1f;
+        if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) input.y -= 1f;
+        if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) input.x += 1f;
+        if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) input.x -= 1f;
+
+        // 1인칭: 바라보는 방향(forward)을 기준으로 앞뒤, 그 오른쪽(right)을 기준으로 좌우
+        Vector2 direction = input;
+        if (view != null)
+        {
+            Vector2 forward = view.Forward2D;
+            Vector2 right = new Vector2(forward.y, -forward.x);
+            direction = forward * input.y + right * input.x;
+        }
 
         // 거울 이동 중인 평행세계의 나는 좌우가 반대로 움직인다
         if (mirrorX)
@@ -199,6 +209,13 @@ public class PlayerController : MonoBehaviour
         {
             T target = collider.GetComponent<T>();
             if (target == null)
+            {
+                continue;
+            }
+
+            // 1인칭: 바라보는 방향 앞쪽(약 ±60도 안)에 있는 것만 고른다
+            Vector2 toTarget = (Vector2)(collider.transform.position - transform.position);
+            if (view != null && toTarget.sqrMagnitude > 0.01f && Vector2.Dot(toTarget.normalized, view.Forward2D) < 0.5f)
             {
                 continue;
             }

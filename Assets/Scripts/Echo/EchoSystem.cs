@@ -43,7 +43,7 @@ public class EchoSystem : MonoBehaviour
 
     // 점이 그려지는 높이: 바닥 위 / 벽의 중간쯤
     private const float FloorDotHeight = 0.06f;
-    private const float WallDotHeight = 0.4f;
+    public float wallDotMaxHeight = 2f;   // 벽에 맺히는 점의 최대 높이 (벽 높이보다 조금 낮게)
 
     private readonly List<Wave> waves = new List<Wave>();
     private readonly RaycastHit2D[] hitBuffer = new RaycastHit2D[8];
@@ -123,7 +123,8 @@ public class EchoSystem : MonoBehaviour
         if (FindSolidHit(wave.position, wave.direction, step, out hit))
         {
             // 부딪힌 자리는 크고 오래 남는 점 → 벽의 윤곽이 드러난다
-            EmitDot(hit.point, ColorOfSolid(hit.collider), wave.strong ? 0.18f : 0.12f, wallDotLife, WallDotHeight);
+            // 소리는 평면 위로 퍼지지만, 1인칭에서 벽면이 보이도록 점을 벽의 여러 높이에 흩뿌린다
+            EmitDot(hit.point, ColorOfSolid(hit.collider), wave.strong ? 0.14f : 0.1f, wallDotLife, Random.Range(0.05f, wallDotMaxHeight));
 
             wave.position = hit.point + hit.normal * 0.02f;               // 벽 안으로 파고들지 않게 살짝 띄운다
             wave.direction = Vector2.Reflect(wave.direction, hit.normal); // 입사각 = 반사각
