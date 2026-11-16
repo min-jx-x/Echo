@@ -99,6 +99,10 @@ public static class StageBuilder
     private const float CameraTilt = 32f;    // 카메라가 수직에서 기울어진 각도 (0 = 탑뷰, 클수록 쿼터뷰)
     private const float CameraDistance = 19f;
 
+    // 방과 방을 잇는 연출: 다음 방은 위쪽으로 RoomPitch 만큼 떨어진 곳에 있는 것처럼 보인다
+    private const float RoomPitch = 12f;
+    private static readonly Color PassageDoorColor = new Color(0.62f, 0.50f, 0.34f); // 방과 방 사이 문 (나무색)
+
     private static Material litMaterial;
     private static bool darkStage; // 지금 만드는 스테이지가 어둠을 쓰는 스테이지인지
     private static int blackWorldIndex = -1; // 빛이 전혀 없는 세계 (-1 = 없음). 출구·스위치도 빛나지 않는다
@@ -125,7 +129,9 @@ public static class StageBuilder
 
         litMaterial = GetLitMaterial();
 
-        for (int i = 0; i < StageBuilders.Length; i++)
+        // 마지막 스테이지부터 거꾸로 만든다: 스테이지 N 을 만들 때 N+1 씬이 이미 있어야
+        // 그 겉모습을 복사해서 "다음 방 미리보기"를 만들 수 있다
+        for (int i = StageBuilders.Length - 1; i >= 0; i--)
         {
             currentStageIndex = i;
             StageBuilders[i]();
@@ -534,6 +540,7 @@ public static class StageBuilder
         public Camera camera;
         public PlayerController player;
         public GameObject dimOverlay; // 조작 중이 아닐 때 화면을 덮는 UI
+        public HeightAnimator exitDoor; // 위쪽 벽 가운데의 출구 문 (클리어하면 열린다)
         public Color tint;         // 이 세계의 벽 색 (내 세계 = 푸른빛, 평행세계 = 붉은 보랏빛)
         public Color floorTint;    // 이 세계의 바닥 색
     }
@@ -795,6 +802,246 @@ public static class StageBuilder
         EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), SceneFolder + EndingSceneName + ".unity");
     }
 
+    // 클리어 후 다음 방으로 이어지는 연출을 붙인다
+    // nextScenePath 가 있으면 그 씬의 겉모습을 복사해 위쪽에 미리보기로 깔고, 없으면(마지막 방) 검게 페이드
+    private static void AddRoomTransition(Stage stage, string nextScenePath)
+    {
+        RoomTransition transition = stage.gameManager.gameObject.AddComponent<RoomTransition>();
+        transition.cameras = new[] { stage.worlds[0].camera, stage.worlds[1].camera };
+        transition.exitDoors = new[] { stage.worlds[0].exitDoor, stage.worlds[1].exitDoor };
+        transition.nextScene = stage.gameManager.nextSceneName;
+        transition.roomPitch = RoomPitch;
+
+        // 지금 방의 방 조명 (미리보기를 만들기 전에 모아야 미리보기의 조명이 섞이지 않는다)
+        List<Light> roomLights = new List<Light>();
+        foreach (World world in stage.worlds)
+        {
+            foreach (Light roomLight in world.root.GetComponentsInChildren<Light>())
+            {
+                if (roomLight.name == "Room Light")
+                {
+                    roomLights.Add(roomLight);
+                }
+            }
+        }
+        transition.roomLights = roomLights.ToArray();
+
+        transition.players = new[] { stage.worlds[0].player.transform, stage.worlds[1].player.transform };
+        transition.dimOverlays = new[] { stage.worlds[0].dimOverlay, stage.worlds[1].dimOverlay };
+        transition.nextDimmed = new[] { false, true }; // 보통 방은 내 세계를 조작하며 시작한다
+
+        if (nextScenePath != null && File.Exists(nextScenePath))
+        {
+            Vector3[] arrivals;
+            bool nextMirror;
+            transition.previews = CreateNextRoomPreview(stage, nextScenePath, out arrivals, out nextMirror);
+            transition.arrivalPoints = arrivals;
+            if (nextMirror)
+            {
+                transition.nextDimmed = new[] { false, false }; // 거울 방은 둘 다 조작하므로 덮개가 없다
+            }
+        }
+        else
+        {
+            transition.previews = new GameObject[0];
+            transition.arrivalPoints = new Vector3[0];
+        }
+
+        // 화면 전체를 덮는 검은 판 (타이틀에서 들어올 때 / 엔딩으로 나갈 때)
+        GameObject fadeObject = new GameObject("Fade");
+        fadeObject.transform.SetParent(stage.canvas, false);
+        Image fade = fadeObject.AddComponent<Image>();
+        fade.color = Color.black;
+        fade.raycastTarget = false;
+        RectTransform fadeRect = fade.rectTransform;
+        fadeRect.anchorMin = Vector2.zero;
+        fadeRect.anchorMax = Vector2.one;
+        fadeRect.offsetMin = Vector2.zero;
+        fadeRect.offsetMax = Vector2.zero;
+        transition.fadeImage = fade;
+
+        stage.gameManager.transition = transition;
+    }
+
+    // 다음 스테이지 씬을 잠깐 열어서, 두 세계의 겉모습(벽, 바닥, 장치 모양, 조명)만 복사해 온다
+    // 복사본은 지금 방 바로 위(RoomPitch)에 놓고 꺼 둔다. 클리어하면 RoomTransition 이 켠다
+    // arrivals: 다음 방의 캐릭터 시작 위치 (지금 씬 기준 좌표). 지금 캐릭터가 걸어가서 설 자리
+    // nextMirror: 다음 방이 거울 방인지
+    private static GameObject[] CreateNextRoomPreview(Stage stage, string nextScenePath, out Vector3[] arrivals, out bool nextMirror)
+    {
+        UnityEngine.SceneManagement.Scene current = EditorSceneManager.GetActiveScene();
+        UnityEngine.SceneManagement.Scene next = EditorSceneManager.OpenScene(nextScenePath, OpenSceneMode.Additive);
+        GameObject[] previews = new GameObject[2];
+        arrivals = new Vector3[2];
+        nextMirror = false;
+
+        foreach (GameObject root in next.GetRootGameObjects())
+        {
+            PlayerSwitcher nextSwitcher = root.GetComponent<PlayerSwitcher>();
+            if (nextSwitcher != null)
+            {
+                nextMirror = nextSwitcher.mirrorMode;
+            }
+        }
+
+        foreach (GameObject root in next.GetRootGameObjects())
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                if (!root.name.StartsWith("World " + k))
+                {
+                    continue;
+                }
+
+                GameObject copy = Object.Instantiate(root);
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(copy, current);
+                copy.name = "Next Room Preview";
+                copy.transform.SetParent(stage.worlds[k].root, false);
+                copy.transform.localPosition = new Vector3(0f, RoomPitch, 0f);
+
+                // 미리보기 속 캐릭터는 지운다: 지금 캐릭터가 직접 걸어 들어가 그 자리에 서게 된다
+                Transform previewPlayer = copy.transform.Find("Player " + k);
+                if (previewPlayer != null)
+                {
+                    arrivals[k] = previewPlayer.position;
+                    Object.DestroyImmediate(previewPlayer.gameObject);
+                }
+                else
+                {
+                    arrivals[k] = stage.worlds[k].root.position + new Vector3(0f, RoomPitch - 4.5f, 0f);
+                }
+
+                StripToVisual(copy);
+                copy.SetActive(false);
+                previews[k] = copy;
+            }
+        }
+
+        EditorSceneManager.CloseScene(next, true);
+        EditorSceneManager.SetActiveScene(current);
+        return previews;
+    }
+
+    // 미리보기: 장치들의 "처음 상태"를 겉모습에 반영한 뒤, 판정·동작 컴포넌트를 모두 지운다
+    private static void StripToVisual(GameObject root)
+    {
+        // 1) 처음 상태를 겉모습으로 (실행 중에 Start 에서 정해지는 것들)
+        foreach (LinkedDoor door in root.GetComponentsInChildren<LinkedDoor>(true))
+        {
+            if (door.startOn)
+            {
+                SetVisualHeight(door.transform, 0.03f);
+            }
+        }
+        foreach (ShadowGate gate in root.GetComponentsInChildren<ShadowGate>(true))
+        {
+            if (gate.worldLight != null && !gate.worldLight.startOn)
+            {
+                SetVisualHeight(gate.transform, 0.03f);
+            }
+        }
+        foreach (EntranceDoor entrance in root.GetComponentsInChildren<EntranceDoor>(true))
+        {
+            SetVisualHeight(entrance.transform, 0.03f); // 앞 방에서 들어가는 길이므로 열려 있다
+        }
+        foreach (LinkedBridge bridge in root.GetComponentsInChildren<LinkedBridge>(true))
+        {
+            if (!bridge.startOn)
+            {
+                SetRenderersEnabled(bridge.gameObject, false);
+            }
+        }
+        foreach (LinkedPanel panel in root.GetComponentsInChildren<LinkedPanel>(true))
+        {
+            if (panel.label != null)
+            {
+                panel.label.text = panel.startOn ? panel.shownText : panel.hiddenText;
+            }
+        }
+        foreach (Ghost ghost in root.GetComponentsInChildren<Ghost>(true))
+        {
+            SetRenderersEnabled(ghost.gameObject, false);
+        }
+        foreach (LinkSwitch linkSwitch in root.GetComponentsInChildren<LinkSwitch>(true))
+        {
+            if (linkSwitch.target != null && !linkSwitch.target.startOn)
+            {
+                Tint tint = linkSwitch.GetComponent<Tint>();
+                tint.Color = tint.Color * 0.4f + new Color(0f, 0f, 0f, 0.6f);
+            }
+        }
+        foreach (PressurePlate plate in root.GetComponentsInChildren<PressurePlate>(true))
+        {
+            Tint tint = plate.GetComponent<Tint>();
+            tint.Color = tint.Color * 0.45f + new Color(0f, 0f, 0f, 0.55f);
+        }
+
+        // 2) 통째로 지울 오브젝트: 카메라, 에코 파티클, 앞 방 벽과 겹치는 장식 벽
+        List<GameObject> removeObjects = new List<GameObject>();
+        foreach (Camera camera in root.GetComponentsInChildren<Camera>(true))
+        {
+            removeObjects.Add(camera.gameObject);
+        }
+        foreach (ParticleSystem particles in root.GetComponentsInChildren<ParticleSystem>(true))
+        {
+            removeObjects.Add(particles.gameObject);
+        }
+        foreach (Transform child in root.GetComponentsInChildren<Transform>(true))
+        {
+            // 다음 씬 안에 들어 있던 "그다음 방" 미리보기도 지운다 (미리보기 안에 미리보기가 계속 쌓이지 않게)
+            if (child.name == "Lower Cap" || (child.name == "Next Room Preview" && child != root.transform))
+            {
+                removeObjects.Add(child.gameObject);
+            }
+        }
+        foreach (GameObject target in removeObjects)
+        {
+            if (target != null)
+            {
+                Object.DestroyImmediate(target);
+            }
+        }
+
+        // 3) 동작 스크립트 지우기 (색 Tint, UI 글자, 조명 설정만 남긴다)
+        foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
+        {
+            bool keep = behaviour is Tint || behaviour is Graphic || behaviour is UniversalAdditionalLightData;
+            if (!keep)
+            {
+                Object.DestroyImmediate(behaviour);
+            }
+        }
+
+        // 4) 물리 판정 지우기
+        foreach (Collider2D collider in root.GetComponentsInChildren<Collider2D>(true))
+        {
+            Object.DestroyImmediate(collider);
+        }
+        foreach (Rigidbody2D body in root.GetComponentsInChildren<Rigidbody2D>(true))
+        {
+            Object.DestroyImmediate(body);
+        }
+    }
+
+    private static void SetVisualHeight(Transform box, float height)
+    {
+        Transform visual = box.Find("Visual");
+        if (visual == null)
+        {
+            return;
+        }
+        visual.localScale = new Vector3(visual.localScale.x, visual.localScale.y, height);
+        visual.localPosition = new Vector3(visual.localPosition.x, visual.localPosition.y, -height / 2f);
+    }
+
+    private static void SetRenderersEnabled(GameObject target, bool enabled)
+    {
+        foreach (Renderer targetRenderer in target.GetComponentsInChildren<Renderer>(true))
+        {
+            targetRenderer.enabled = enabled;
+        }
+    }
+
     // 컴포넌트끼리 연결하고, 씬을 저장하고, 빌드 목록에 등록한다
     private static void FinishStage(Stage stage)
     {
@@ -849,6 +1096,9 @@ public static class StageBuilder
 
         Directory.CreateDirectory(SceneFolder);
         string path = SceneFolder + SceneName(stageNumber) + ".unity";
+        // 한 번 저장한 뒤(다른 씬을 추가로 열려면 지금 씬에 경로가 있는 편이 안전하다) 방 연출을 붙이고 다시 저장
+        EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), path);
+        AddRoomTransition(stage, hasNext ? SceneFolder + SceneName(stageNumber + 1) + ".unity" : null);
         EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), path);
         RegisterBuildScenes();
 
@@ -894,8 +1144,24 @@ public static class StageBuilder
         floorVisual.localPosition = new Vector3(0f, 0f, 0.05f);
 
         // 바깥 벽 (방 안쪽 크기: 가로 9, 세로 11)
-        AddWall(world, "Wall Top", new Vector2(0f, 5.75f), new Vector2(10f, 0.5f));
-        AddWall(world, "Wall Bottom", new Vector2(0f, -5.75f), new Vector2(10f, 0.5f));
+        // 위쪽 벽: 가운데에 다음 방으로 가는 출구 문 (클리어하면 열린다)
+        AddWall(world, "Wall Top Left", new Vector2(-3f, 5.75f), new Vector2(4f, 0.5f));
+        AddWall(world, "Wall Top Right", new Vector2(3f, 5.75f), new Vector2(4f, 0.5f));
+        GameObject exitDoor = CreateRisingBox(world.root, "Exit Door", new Vector2(0f, 5.75f), new Vector2(2f, 0.5f), PassageDoorColor);
+        exitDoor.AddComponent<BoxCollider2D>();
+        world.exitDoor = exitDoor.GetComponent<HeightAnimator>();
+
+        // 아래쪽 벽: 가운데에 앞 방에서 들어온 입구 문 (씬이 시작되면 등 뒤에서 닫힌다)
+        AddWall(world, "Wall Bottom Left", new Vector2(-3f, -5.75f), new Vector2(4f, 0.5f));
+        AddWall(world, "Wall Bottom Right", new Vector2(3f, -5.75f), new Vector2(4f, 0.5f));
+        GameObject entranceDoor = CreateRisingBox(world.root, "Entrance Door", new Vector2(0f, -5.75f), new Vector2(2f, 0.5f), PassageDoorColor);
+        entranceDoor.AddComponent<BoxCollider2D>();
+        entranceDoor.AddComponent<EntranceDoor>();
+
+        // 아래 벽 바깥의 장식 벽(앞 방의 위쪽 벽 자리). 앞 방에서 넘어올 때 화면 아래 끝이 비어 보이지 않게 한다
+        // (충돌 없음. 다음 방 미리보기를 만들 때는 앞 방의 벽과 겹치므로 지운다)
+        CreateBox(world.root, "Lower Cap", new Vector2(-3f, -6.25f), new Vector2(4f, 0.5f), world.tint, WallHeight);
+        CreateBox(world.root, "Lower Cap", new Vector2(3f, -6.25f), new Vector2(4f, 0.5f), world.tint, WallHeight);
         AddWall(world, "Wall Left", new Vector2(-4.75f, 0f), new Vector2(0.5f, 12f));
         AddWall(world, "Wall Right", new Vector2(4.75f, 0f), new Vector2(0.5f, 12f));
 

@@ -14,6 +14,7 @@ public class GameManager : MonoBehaviour
     public GameObject clearUI;      // 클리어 시 켜줄 UI
     public string nextSceneName;    // 클리어 후 넘어갈 씬 이름 (비어 있으면 마지막 스테이지)
     public Text noticeText;         // 잠깐 떴다 사라지는 알림 문구
+    public RoomTransition transition; // 클리어 후 다음 방으로 이어지는 연출 (있으면 Enter 없이 자동으로 넘어간다)
 
     private Coroutine noticeRoutine;
 
@@ -79,15 +80,15 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        // R 키를 누르면 현재 스테이지를 처음부터 다시 시작
-        if (keyboard.rKey.wasPressedThisFrame)
+        // R 키를 누르면 현재 스테이지를 처음부터 다시 시작 (다음 방으로 넘어가는 중에는 막는다)
+        if (keyboard.rKey.wasPressedThisFrame && !(isCleared && transition != null))
         {
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
             return;
         }
 
         // 클리어한 상태에서 Enter 키를 누르면 다음 스테이지로 이동
-        if (isCleared && keyboard.enterKey.wasPressedThisFrame && !string.IsNullOrEmpty(nextSceneName))
+        if (transition == null && isCleared && keyboard.enterKey.wasPressedThisFrame && !string.IsNullOrEmpty(nextSceneName))
         {
             SceneManager.LoadScene(nextSceneName);
         }
@@ -133,6 +134,13 @@ public class GameManager : MonoBehaviour
     private void StageClear()
     {
         isCleared = true;
+
+        // 방 연출이 있으면 문이 열리며 다음 방으로 이어진다
+        if (transition != null)
+        {
+            transition.Play();
+            return;
+        }
 
         if (clearUI != null)
         {
