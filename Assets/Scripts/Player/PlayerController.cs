@@ -137,6 +137,17 @@ public class PlayerController : MonoBehaviour
         }
 
         // 마우스 오른쪽: 퍼지고 있는 손뼉 소리를 굳혀 발판으로 만든다 (음파 동결)
+        // 주파수 바꾸기 (스테이지 4부터): 마우스 휠 위 = 높게, 아래 = 낮게 / 1·2·3 키로 바로 고르기
+        if (echo != null && echo.allowFrequency)
+        {
+            float scroll = Mouse.current != null ? Mouse.current.scroll.ReadValue().y : 0f;
+            if (scroll > 0.01f) echo.ShiftFrequency(1);
+            else if (scroll < -0.01f) echo.ShiftFrequency(-1);
+            if (keyboard.digit1Key.wasPressedThisFrame) echo.SetFrequency(SoundFrequency.Low);
+            if (keyboard.digit2Key.wasPressedThisFrame) echo.SetFrequency(SoundFrequency.Mid);
+            if (keyboard.digit3Key.wasPressedThisFrame) echo.SetFrequency(SoundFrequency.High);
+        }
+
         if (echo != null && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked)
         {
             echo.TryFreeze();

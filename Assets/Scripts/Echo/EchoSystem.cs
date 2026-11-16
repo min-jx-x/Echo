@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 
 // 에코로케이션 (한 세계에 하나)
 // 소리를 내면 음파 줄기들이 원형으로 퍼져 나가고, 단단한 물체(벽, 닫힌 문)에 부딪히면 반사된다
@@ -40,6 +41,17 @@ public class EchoSystem : MonoBehaviour
     public float freezeTileSize = 0.9f;    // 발판 한 장의 크기
     public Color frozenColor = new Color(0.4f, 0.9f, 1f);
 
+    // 주파수 조절 (스테이지 4부터): 마우스 휠 / 1·2·3 키
+    public bool allowFrequency = false;    // 이 스테이지에서 주파수를 바꿀 수 있는지 (빌더가 켠다)
+    public SoundFrequency frequency = SoundFrequency.Mid;
+    public Text frequencyText;             // 화면 아래 "주파수: 중음" 표시
+    public float lowSpeed = 4f;            // 저음: 느리고 오래 간다 (약 12칸), 얇은 벽 통과
+    public float lowLifetime = 3f;
+    public float highSpeed = 9f;           // 고음: 빠르고 짧다 (약 6칸), 유리를 깬다
+    public float highLifetime = 0.7f;
+    public Color lowColor = new Color(1f, 0.6f, 0.3f);   // 저음으로 드러난 전선 색
+    public Color highColor = new Color(0.85f, 1f, 1f);
+
     public Color waveColor = new Color(0.70f, 0.80f, 1.00f, 0.5f);
     public Color wallColor = new Color(0.90f, 0.95f, 1.00f, 1f);
     public Color exitColor = new Color(0.40f, 1.00f, 0.55f, 1f);
@@ -57,6 +69,7 @@ public class EchoSystem : MonoBehaviour
         public int bounces;     // 남은 반사 횟수
         public float speed;     // 이 줄기의 속력 (손뼉과 발소리가 다르다)
         public bool viaReflector; // 마지막으로 튕긴 곳이 반사판인지 (센서는 이런 소리에만 반응)
+        public SoundFrequency frequency; // 소리의 높낮이
         public bool strong;     // 일부러 낸 큰 소리인지 (발소리는 false) → 귀신을 밀어낼 수 있는지
     }
 
@@ -89,8 +102,69 @@ public class EchoSystem : MonoBehaviour
         }
 
         lastPlayerEchoTime = Time.time;
-        Emit(origin, rayCount, lifetime, true);
+        switch (allowFrequency ? frequency : SoundFrequency.Mid)
+        {
+            case SoundFrequency.Low:
+                Emit(origin, rayCount, lowLifetime, true, lowSpeed, 1, SoundFrequency.Low);
+                break;
+            case SoundFrequency.High:
+                Emit(origin, rayCount, highLifetime, true, highSpeed, 1, SoundFrequency.High);
+                break;
+            default:
+                Emit(origin, rayCount, lifetime, true);
+                break;
+        }
         return true;
+    }
+
+    // 마우스 휠로 주파수를 한 단계 올리거나(+1) 내린다(-1)
+    public void ShiftFrequency(int direction)
+    {
+        if (!allowFrequency)
+        {
+            return;
+        }
+        int next = Mathf.Clamp((int)frequency + direction, 0, 2);
+        SetFrequency((SoundFrequency)next);
+    }
+
+    public void SetFrequency(SoundFrequency next)
+    {
+        if (!allowFrequency)
+        {
+            return;
+        }
+        frequency = next;
+        UpdateFrequencyText();
+    }
+
+    private void Start()
+    {
+        UpdateFrequencyText();
+    }
+
+    private void UpdateFrequencyText()
+    {
+        if (frequencyText == null)
+        {
+            return;
+        }
+        frequencyText.gameObject.SetActive(allowFrequency);
+        switch (frequency)
+        {
+            case SoundFrequency.Low:
+                frequencyText.text = "주파수  [ 저음 ]  중음   고음 ";
+                frequencyText.color = lowColor;
+                break;
+            case SoundFrequency.High:
+                frequencyText.text = "주파수   저음   중음  [ 고음 ]";
+                frequencyText.color = highColor;
+                break;
+            default:
+                frequencyText.text = "주파수   저음  [ 중음 ]  고음 ";
+                frequencyText.color = new Color(0.7f, 0.8f, 1f);
+                break;
+        }
     }
 
     // 공명: 내 세계에서 Space 를 누르면, 평행세계의 같은 위치에서 크고 넓은 소리가 울린다
@@ -115,7 +189,8 @@ public class EchoSystem : MonoBehaviour
 
     // origin 에서 count 개의 음파를 원형으로 내보낸다 (반전 연결 물체가 소리를 낼 때도 사용)
     // waveSpeed, bounces 를 생략하면(-1) 기본값(speed, maxBounces)을 쓴다
-    public void Emit(Vector2 origin, int count, float life, bool strong = false, float waveSpeed = -1f, int bounces = -1)
+    public void Emit(Vector2 origin, int count, float life, bool strong = false, float waveSpeed = -1f, int bounces = -1,
+        SoundFrequency waveFrequency = SoundFrequency.Mid)
     {
         for (int i = 0; i < count; i++)
         {
@@ -128,6 +203,7 @@ public class EchoSystem : MonoBehaviour
             wave.bounces = bounces >= 0 ? bounces : maxBounces;
             wave.speed = waveSpeed > 0f ? waveSpeed : speed;
             wave.strong = strong;
+            wave.frequency = waveFrequency;
             waves.Add(wave);
         }
     }
@@ -156,13 +232,18 @@ public class EchoSystem : MonoBehaviour
     private void Move(ref Wave wave, float step)
     {
         RaycastHit2D hit;
-        if (FindSolidHit(wave.position, wave.direction, step, out hit))
+        if (FindSolidHit(wave.position, wave.direction, step, wave.frequency, out hit))
         {
             // 센서 같은 "소리를 듣는 물체"에게 맞았다고 알린다 (인터페이스로 종류와 상관없이)
             ISoundReceiver receiver = hit.collider.GetComponent<ISoundReceiver>();
             if (receiver != null)
             {
-                receiver.OnSoundHit(wave.strong, wave.viaReflector);
+                SoundHit soundHit = new SoundHit();
+                soundHit.strong = wave.strong;
+                soundHit.viaReflector = wave.viaReflector;
+                soundHit.frequency = wave.frequency;
+                soundHit.point = hit.point;
+                receiver.OnSoundHit(soundHit);
             }
 
             // 바로 직전에 반사판에서 꺾인 소리인지 표시한다
@@ -212,10 +293,22 @@ public class EchoSystem : MonoBehaviour
         foreach (Collider2D hit in Physics2D.OverlapPointAll(wave.position))
         {
             EchoRevealable revealable = hit.GetComponent<EchoRevealable>();
-            if (revealable != null && revealable != floor)
+            if (revealable == null || revealable == floor)
             {
-                revealable.Reveal(wave.position, color, floorRevealRadius, life);
+                continue;
             }
+
+            // 숨은 전선은 저음이 지나갈 때만 드러난다
+            if (hit.GetComponent<HiddenWire>() != null)
+            {
+                if (wave.frequency == SoundFrequency.Low)
+                {
+                    revealable.Reveal(wave.position, lowColor, floorRevealRadius, wallDotLife * 1.5f);
+                }
+                continue;
+            }
+
+            revealable.Reveal(wave.position, color, floorRevealRadius, life);
         }
 
         if (showDots)
@@ -277,7 +370,8 @@ public class EchoSystem : MonoBehaviour
     }
 
     // 가장 가까운 단단한 물체를 찾는다 (플레이어 자신, 시작점이 안에 있는 콜라이더는 제외)
-    private bool FindSolidHit(Vector2 origin, Vector2 direction, float distance, out RaycastHit2D best)
+    // 저음은 얇은 벽(SoundPermeable)을 통과한다
+    private bool FindSolidHit(Vector2 origin, Vector2 direction, float distance, SoundFrequency waveFrequency, out RaycastHit2D best)
     {
         best = new RaycastHit2D();
         bool found = false;
@@ -287,6 +381,10 @@ public class EchoSystem : MonoBehaviour
         {
             RaycastHit2D hit = hitBuffer[i];
             if (hit.distance < 0.001f || hit.collider.GetComponent<PlayerController>() != null)
+            {
+                continue;
+            }
+            if (waveFrequency == SoundFrequency.Low && hit.collider.GetComponent<SoundPermeable>() != null)
             {
                 continue;
             }

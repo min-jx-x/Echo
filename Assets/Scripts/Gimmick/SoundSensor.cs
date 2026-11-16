@@ -12,9 +12,9 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
 
     private bool activated;
 
-    public void OnSoundHit(bool strong, bool viaReflector)
+    public void OnSoundHit(SoundHit hit)
     {
-        if (activated || (requireStrong && !strong) || (requireReflector && !viaReflector))
+        if (activated || (requireStrong && !hit.strong) || (requireReflector && !hit.viaReflector))
         {
             return;
         }

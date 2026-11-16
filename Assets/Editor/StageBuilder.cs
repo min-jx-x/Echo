@@ -35,6 +35,7 @@ public static class StageBuilder
         BuildMaze,      // 보이지 않는 미로 + 구덩이
         BuildFreeze,    // 음파 동결: 소리를 굳혀 구덩이 건너기 + 데이터 "이름"
         BuildReflector, // 회전 반사판: 소리를 꺾어 숨은 센서를 맞혀 문 열기
+        BuildFrequency, // 주파수 조절: 저음으로 벽 너머 전선 보기, 고음으로 유리 깨기 + 데이터 "2022"
     };
 
     private static int currentStageIndex; // 지금 만들고 있는 스테이지 번호
@@ -232,6 +233,82 @@ public static class StageBuilder
         AddPlayer(stage, new Vector2(0f, -4.5f));
 
         FinishStage(stage);
+    }
+
+    // 스테이지 4: 주파수 조절 (마우스 휠 / 1·2·3)
+    //  - 아래쪽 벽 스위치 3개 중 하나만 출구 앞 노란 문과 전선으로 이어져 있다
+    //  - 전선은 바닥에 숨어 있고, 얇은 벽(통과 불가) 너머로 이어진다. 저음 손뼉만 얇은 벽을 통과하며 전선을 드러낸다
+    //  - 왼쪽 아래 구석의 데이터 조각은 유리벽 안에 있다. 고음 손뼉으로 유리를 깨야 한다
+    private static void BuildFrequency()
+    {
+        Stage stage = BeginStage("휠로 주파수를 바꿔라. 저음은 벽을 넘고, 고음은 유리를 깬다");
+        stage.guideText.text = "WASD 이동  ·  마우스 시점  ·  클릭 / Space 손뼉  ·  휠 / 1·2·3 주파수  ·  E 스위치  ·  R 다시 시작";
+        AddMonologue(stage, "같은 소리라도 높이에 따라 닿는 곳이 다르다.\n낮은 소리는 벽을 지나고, 높은 소리는 무언가를 깨뜨린다.", false);
+        World world = stage.world;
+
+        stage.echo.allowFrequency = true;
+        stage.echo.frequencyText = CreateText(stage.canvas, "Frequency Text", "", 30,
+            new Vector2(0.5f, 0f), new Vector2(0f, 95f), new Vector2(800f, 50f), Color.white);
+
+        // 출구 앞 가로벽 + 노란 문
+        AddDivider(world, 2.5f, 0f);
+        SafeGate gate = AddSafeGate(world, new Vector2(0f, 2.5f));
+
+        // 얇은 벽: 사람은 못 지나가지만 저음은 통과한다 (오른쪽 끝에 지나갈 틈)
+        GameObject partition = CreateBox(world.root, "Thin Wall", new Vector2(-1.05f, 0.3f), new Vector2(6.9f, 0.2f), new Color(0.55f, 0.45f, 0.65f), 1.6f);
+        partition.AddComponent<BoxCollider2D>();
+        partition.AddComponent<SoundPermeable>();
+        SplitVisual(partition, 7, 1);
+
+        // 스위치 3개 (가운데 아래). 진짜는 오른쪽(x = 3)
+        AddWiredSwitch(stage, new Vector2(-3f, -1.8f), null);
+        AddWiredSwitch(stage, new Vector2(0f, -1.8f), null);
+        AddWiredSwitch(stage, new Vector2(3f, -1.8f), gate);
+
+        // 전선: 서로 엇갈리게 깔아서, 저음으로 끝까지 따라가 봐야 어느 것이 문에 닿는지 알 수 있다
+        AddWire(world, new Vector2(3f, -1.8f), new Vector2(3f, 1.2f), new Vector2(-0.5f, 1.2f), new Vector2(-0.5f, 2.2f));  // 진짜 → 문
+        AddWire(world, new Vector2(-3f, -1.8f), new Vector2(-3f, 1.8f), new Vector2(1.8f, 1.8f), new Vector2(1.8f, 2.2f)); // 가짜 → 벽
+        AddWire(world, new Vector2(0f, -1.8f), new Vector2(0f, 0.8f), new Vector2(-4f, 0.8f), new Vector2(-4f, 2.2f));     // 가짜 → 벽
+
+        // 왼쪽 아래 구석: 유리벽 안의 데이터 조각
+        AddWall(world, "Glass Room Wall", new Vector2(-3.7f, -3.9f), new Vector2(1.6f, 0.3f));
+        GameObject glass = CreateBox(world.root, "Glass Wall", new Vector2(-3.05f, -4.78f), new Vector2(0.2f, 1.45f), new Color(0.75f, 0.95f, 1f), WallHeight);
+        glass.AddComponent<BoxCollider2D>();
+        glass.AddComponent<GlassPanel>().echo = stage.echo;
+        AddDataFragment(stage, new Vector2(-3.85f, -4.85f), "학번: 2022");
+
+        AddExit(world, new Vector2(0f, 4.6f));
+        AddPlayer(stage, new Vector2(0f, -4.5f));
+
+        FinishStage(stage);
+    }
+
+    // 벽 스위치 (단단한 기둥, E 로 누른다). gate 가 null 이면 가짜
+    private static void AddWiredSwitch(Stage stage, Vector2 localPosition, SafeGate gate)
+    {
+        GameObject switchObject = CreateBox(stage.world.root, "Wired Switch", localPosition, new Vector2(0.5f, 0.5f), new Color(1f, 0.75f, 0.4f), 1f);
+        switchObject.AddComponent<BoxCollider2D>();
+        WiredSwitch wired = switchObject.AddComponent<WiredSwitch>();
+        wired.gates = gate != null ? new[] { gate } : new SafeGate[0];
+        wired.echo = stage.echo;
+    }
+
+    // 숨은 전선: 점들을 잇는 바닥 위 얇은 띠. 저음이 지나갈 때만 드러난다 (트리거라 소리와 사람 모두 통과)
+    private static void AddWire(World world, params Vector2[] points)
+    {
+        const float width = 0.3f;
+        for (int i = 0; i + 1 < points.Length; i++)
+        {
+            Vector2 a = points[i];
+            Vector2 b = points[i + 1];
+            Vector2 center = (a + b) / 2f;
+            Vector2 size = new Vector2(Mathf.Abs(b.x - a.x) + width, Mathf.Abs(b.y - a.y) + width);
+
+            GameObject wire = CreateBox(world.root, "Hidden Wire", center, size, new Color(1f, 0.6f, 0.3f), 0.03f);
+            BoxCollider2D wireCollider = wire.AddComponent<BoxCollider2D>();
+            wireCollider.isTrigger = true;
+            wire.AddComponent<HiddenWire>();
+        }
     }
 
     // ======================================================================
