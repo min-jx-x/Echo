@@ -15,6 +15,7 @@ public class GameManager : MonoBehaviour
     public string nextSceneName;    // 클리어 후 넘어갈 씬 이름 (비어 있으면 마지막 스테이지)
     public Text noticeText;         // 잠깐 떴다 사라지는 알림 문구
     public RoomTransition transition; // 클리어 후 다음 방으로 이어지는 연출 (있으면 Enter 없이 자동으로 넘어간다)
+    public int requiredArrivals = 2;  // 출구에 도착해야 하는 플레이어 수 (세계가 하나면 1)
 
     private Coroutine noticeRoutine;
 
@@ -144,7 +145,8 @@ public class GameManager : MonoBehaviour
         arrived[worldIndex] = value;
 
         // 두 세계 모두 출구에 도착해 있으면 클리어
-        if (!isCleared && !isGameOver && arrived[0] && arrived[1])
+        bool allArrived = arrived[0] && (requiredArrivals < 2 || arrived[1]);
+        if (!isCleared && !isGameOver && allArrived)
         {
             StageClear();
         }

@@ -79,7 +79,6 @@ public class EchoSystem : MonoBehaviour
 
         lastPlayerEchoTime = Time.time;
         Emit(origin, rayCount, lifetime, true);
-        Debug.Log("[Echo] Space 에코 발생: " + origin);
         return true;
     }
 
@@ -94,7 +93,6 @@ public class EchoSystem : MonoBehaviour
 
         lastResonanceTime = Time.time;
         Emit(origin, Mathf.RoundToInt(rayCount * 1.5f), lifetime * 1.3f, true);
-        Debug.Log("[Echo] 공명 발생 (평행세계): " + origin);
         return true;
     }
 

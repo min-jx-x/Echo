@@ -119,7 +119,9 @@ public class PlayerController : MonoBehaviour
         // Space 키
         //  - 평행세계: 소리를 내서 에코로 주변을 파악한다
         //  - 내 세계: 평행세계의 같은 자리에 공명을 보낸다 (Tab 으로 넘어가면 그 주변이 보인다)
-        if (keyboard.spaceKey.wasPressedThisFrame)
+        bool clap = keyboard.spaceKey.wasPressedThisFrame
+            || (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked);
+        if (clap)
         {
             if (echo != null)
             {
@@ -160,7 +162,7 @@ public class PlayerController : MonoBehaviour
 
         if (GameManager.instance != null)
         {
-            GameManager.instance.ShowNotice("추락! 충격이 반대편 세계로 전해졌다");
+            GameManager.instance.ShowNotice(counterpart != null ? "추락! 충격이 반대편 세계로 전해졌다" : "추락!");
         }
 
         StartCoroutine(FallRoutine());
