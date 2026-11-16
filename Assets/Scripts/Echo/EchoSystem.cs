@@ -8,9 +8,10 @@ using UnityEngine;
 // 점은 파티클 시스템 하나로 그린다 (오브젝트를 수천 개 만들지 않아 가볍다)
 public class EchoSystem : MonoBehaviour
 {
-    public int rayCount = 40;           // 한 번에 퍼지는 음파 줄기 수
-    public float speed = 9f;            // 음파 속력
-    public float lifetime = 1.1f;       // 음파가 살아 있는 시간 (속력 x 시간 = 닿는 거리)
+    // 손뼉(Space / 클릭): 넓게, 천천히 퍼진다 → 가까운 곳부터 먼 곳까지 차례로 드러난다
+    public int rayCount = 72;           // 한 번에 퍼지는 음파 줄기 수 (많을수록 먼 곳도 촘촘하게 보인다)
+    public float speed = 6f;            // 음파 속력 (느릴수록 퍼져 나가는 모습이 잘 보인다)
+    public float lifetime = 2f;         // 음파가 살아 있는 시간 (속력 x 시간 = 닿는 거리, 약 12칸)
     public int maxBounces = 2;          // 최대 반사 횟수
     public float cooldown = 0.8f;       // 플레이어가 연속으로 소리를 낼 수 있는 간격
     public float resonanceCooldown = 2.5f; // 내 세계에서 보내는 공명의 간격
@@ -18,7 +19,9 @@ public class EchoSystem : MonoBehaviour
 
     // 발소리: 걸을 때 자동으로 나는 작은 소리 (바로 주변만 보인다)
     public int footstepRays = 12;
-    public float footstepLifetime = 0.35f;  // 짧을수록 가까운 곳만 보인다 (스테이지가 뒤로 갈수록 짧게)
+    public float footstepSpeed = 4f;        // 발소리는 느리고 짧게 퍼진다
+    public float footstepLifetime = 0.35f;  // 속력 x 시간 = 약 1.4칸 (스테이지가 뒤로 갈수록 짧게)
+    public int footstepBounces = 0;         // 발소리는 벽에 튕기지 않는다 (발밑만 보이게)
 
     // 점이 남아 있는 시간 (길수록 벽 모양을 기억하기 쉽다)
     public float wallDotLife = 1.6f;     // 소리가 닿은 형태가 남아 있는 시간
@@ -27,8 +30,8 @@ public class EchoSystem : MonoBehaviour
     // 표현 방식: 소리가 닿은 벽·바닥·장치의 "형태"가 빛났다가 사라진다 (EchoRevealable)
     public EchoRevealable floor;         // 이 세계의 바닥 (조각으로 나뉘어 있다)
     public Color floorColor = new Color(0.25f, 0.32f, 0.5f);
-    public float wallRevealRadius = 0.9f;  // 벽에 닿은 지점에서 이 반경 안의 벽 조각이 드러난다
-    public float floorRevealRadius = 0.7f; // 소리가 지나간 자리 주변의 바닥 조각이 드러난다
+    public float wallRevealRadius = 0.5f;  // 벽에 닿은 지점에서 이 반경 안의 벽 조각만 드러난다
+    public float floorRevealRadius = 0.4f; // 소리가 지나간 바로 그 자리의 바닥 조각만 드러난다
     public bool showDots = false;          // 예전 점 표현도 같이 보일지
 
     public Color waveColor = new Color(0.70f, 0.80f, 1.00f, 0.5f);
@@ -46,6 +49,7 @@ public class EchoSystem : MonoBehaviour
         public float life;
         public float travelled; // 마지막으로 점을 찍은 뒤 이동한 거리
         public int bounces;     // 남은 반사 횟수
+        public float speed;     // 이 줄기의 속력 (손뼉과 발소리가 다르다)
         public bool strong;     // 일부러 낸 큰 소리인지 (발소리는 false) → 귀신을 밀어낼 수 있는지
     }
 
@@ -99,11 +103,12 @@ public class EchoSystem : MonoBehaviour
     // 걸을 때 PlayerController 가 호출: 작은 발소리 (쿨타임 없음, 귀신을 밀어내지는 못함)
     public void EmitFootstep(Vector2 origin)
     {
-        Emit(origin, footstepRays, footstepLifetime, false);
+        Emit(origin, footstepRays, footstepLifetime, false, footstepSpeed, footstepBounces);
     }
 
     // origin 에서 count 개의 음파를 원형으로 내보낸다 (반전 연결 물체가 소리를 낼 때도 사용)
-    public void Emit(Vector2 origin, int count, float life, bool strong = false)
+    // waveSpeed, bounces 를 생략하면(-1) 기본값(speed, maxBounces)을 쓴다
+    public void Emit(Vector2 origin, int count, float life, bool strong = false, float waveSpeed = -1f, int bounces = -1)
     {
         for (int i = 0; i < count; i++)
         {
@@ -113,7 +118,8 @@ public class EchoSystem : MonoBehaviour
             wave.position = origin;
             wave.direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
             wave.life = life;
-            wave.bounces = maxBounces;
+            wave.bounces = bounces >= 0 ? bounces : maxBounces;
+            wave.speed = waveSpeed > 0f ? waveSpeed : speed;
             wave.strong = strong;
             waves.Add(wave);
         }
@@ -125,7 +131,7 @@ public class EchoSystem : MonoBehaviour
         for (int i = waves.Count - 1; i >= 0; i--)
         {
             Wave wave = waves[i];
-            Move(ref wave, speed * Time.deltaTime);
+            Move(ref wave, wave.speed * Time.deltaTime);
             wave.life -= Time.deltaTime;
 
             if (wave.life <= 0f || wave.bounces < 0)

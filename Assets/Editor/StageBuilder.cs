@@ -271,20 +271,21 @@ public static class StageBuilder
         }
 
         // 난이도 곡선: 뒤 스테이지일수록 발소리가 작고(가까운 곳만 보임) 윤곽이 빨리 사라진다
+        // (발소리 속력 4 기준: 0.35초 = 약 1.4칸, 0.25초 = 약 1칸)
         if (stageNumber <= 1)
         {
-            stage.echo.footstepLifetime = 0.3f;
+            stage.echo.footstepLifetime = 0.35f;
             stage.echo.wallDotLife = 3f;
         }
         else if (stageNumber <= 3)
         {
-            stage.echo.footstepLifetime = 0.22f;
-            stage.echo.wallDotLife = 2.2f;
+            stage.echo.footstepLifetime = 0.3f;
+            stage.echo.wallDotLife = 2.4f;
         }
         else
         {
-            stage.echo.footstepLifetime = 0.16f;
-            stage.echo.wallDotLife = 1.6f;
+            stage.echo.footstepLifetime = 0.25f;
+            stage.echo.wallDotLife = 2f;
         }
 
         bool hasNext = stageNumber + 1 < StageBuilders.Length;
