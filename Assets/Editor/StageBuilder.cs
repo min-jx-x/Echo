@@ -33,6 +33,7 @@ public static class StageBuilder
     {
         BuildTutorial,  // 걷기, 발소리, 손뼉으로 길 찾기
         BuildMaze,      // 보이지 않는 미로 + 구덩이
+        BuildFreeze,    // 음파 동결: 소리를 굳혀 구덩이 건너기 + 데이터 "이름"
     };
 
     private static int currentStageIndex; // 지금 만들고 있는 스테이지 번호
@@ -169,6 +170,30 @@ public static class StageBuilder
     }
 
     // ======================================================================
+    //  음파 동결: 방 가운데를 가로지르는 넓은 구덩이 (가로 전체, 세로 3칸)
+    //  손뼉 소리가 퍼지는 도중 우클릭하면, 퍼지던 고리 모양 그대로 발판이 굳는다 (6초)
+    //  핵심: 구덩이 바로 아래(남쪽)에서 손뼉을 치면 고리가 구덩이를 "가로로" 지나가서 못 건넌다
+    //        구덩이 옆쪽 비스듬한 곳에서 쳐야 고리가 구덩이를 "세로로" 가로지르는 다리가 된다
+    //  예: 왼쪽 아래 (-3.5, -2) 에서 손뼉 → 반지름 약 5칸일 때 굳히면
+    //      (1.4, -1) 에서 (-0.5, 2) 까지 이어지는 호 모양 다리가 생긴다
+    //  건너편 왼쪽 위에 데이터 조각("이름: 강민재"). 모아야 출구가 열린다
+    // ======================================================================
+    private static void BuildFreeze()
+    {
+        Stage stage = BeginStage("손뼉 소리가 퍼지는 순간 우클릭: 소리가 굳어 발판이 된다");
+        stage.guideText.text = "WASD 이동  ·  마우스 시점  ·  클릭 / Space 손뼉  ·  우클릭 소리 굳히기  ·  R 다시 시작  ·  Esc 커서";
+        AddMonologue(stage, "소리는 흘러가 버린다.\n붙잡을 수만 있다면, 그 위를 걸을 수 있을 텐데.", false);
+        World world = stage.world;
+
+        AddPit(world, new Vector2(0f, 0.5f), new Vector2(9f, 3f)); // y -1 ~ 2, 가로 전체
+        AddDataFragment(stage, new Vector2(-3.2f, 4.2f), "이름: " + PlayerName);
+        AddExit(world, new Vector2(0f, 4.6f));
+        AddPlayer(stage, new Vector2(0f, -4.5f));
+
+        FinishStage(stage);
+    }
+
+    // ======================================================================
     //  공통: 스테이지 시작 / 마무리
     // ======================================================================
 
@@ -219,6 +244,7 @@ public static class StageBuilder
         stage.echo = AddEchoSystem(stage.world);
         stage.echo.floor = stage.world.floorReveal;
         stage.echo.wallColor = new Color(0.55f, 0.65f, 0.95f);
+        stage.echo.frozenMaterial = GetGlowMaterial(); // 굳은 소리 발판도 스스로 빛나는 반투명 재질
 
         // ---------- UI ----------
         GameObject canvasObject = new GameObject("Canvas");
@@ -442,6 +468,16 @@ public static class StageBuilder
         exitCollider.isTrigger = true;
         ExitZone exitZone = exitObject.AddComponent<ExitZone>();
         exitZone.worldIndex = 0;
+    }
+
+    // 데이터 조각: 작은 상자. 소리가 닿으면 하늘색으로 드러나고, 위로 지나가면 회수된다
+    private static void AddDataFragment(Stage stage, Vector2 localPosition, string label)
+    {
+        GameObject fragmentObject = CreateBox(stage.world.root, "Data Fragment", localPosition, new Vector2(0.5f, 0.5f), new Color(0.4f, 0.85f, 1f), 0.5f);
+        BoxCollider2D fragmentCollider = fragmentObject.AddComponent<BoxCollider2D>();
+        fragmentCollider.isTrigger = true;
+        fragmentObject.AddComponent<DataFragment>().label = label;
+        stage.gameManager.fragmentsRequired++;
     }
 
     // 스위치: 작은 받침대. 소리가 닿으면 그 색으로 드러난다

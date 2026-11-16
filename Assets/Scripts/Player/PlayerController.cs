@@ -136,6 +136,12 @@ public class PlayerController : MonoBehaviour
             }
         }
 
+        // 마우스 오른쪽: 퍼지고 있는 손뼉 소리를 굳혀 발판으로 만든다 (음파 동결)
+        if (echo != null && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked)
+        {
+            echo.TryFreeze();
+        }
+
         // Q 키: 가까이 있는 숫자 다이얼을 한 칸 내린다
         if (keyboard.qKey.wasPressedThisFrame)
         {

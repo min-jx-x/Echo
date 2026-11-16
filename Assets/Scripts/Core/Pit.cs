@@ -43,8 +43,9 @@ public class Pit : MonoBehaviour
         Collider2D[] hits = Physics2D.OverlapCircleAll(center, footRadius);
         foreach (Collider2D hit in hits)
         {
-            LinkedBridge bridge = hit.GetComponent<LinkedBridge>();
-            if (bridge != null && bridge.IsOn)
+            // 다리, 굳은 소리 발판 등 IFloorSupport 를 가진 것이 받쳐 주고 있으면 안 떨어진다
+            IFloorSupport support = hit.GetComponent<IFloorSupport>();
+            if (support != null && support.IsSupporting)
             {
                 return true;
             }

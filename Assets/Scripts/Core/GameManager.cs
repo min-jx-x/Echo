@@ -16,6 +16,9 @@ public class GameManager : MonoBehaviour
     public Text noticeText;         // 잠깐 떴다 사라지는 알림 문구
     public RoomTransition transition; // 클리어 후 다음 방으로 이어지는 연출 (있으면 Enter 없이 자동으로 넘어간다)
     public int requiredArrivals = 2;  // 출구에 도착해야 하는 플레이어 수 (세계가 하나면 1)
+    public int fragmentsRequired = 0; // 이 스테이지에서 모아야 하는 데이터 조각 수
+
+    private int fragmentsCollected;
 
     private Coroutine noticeRoutine;
 
@@ -63,10 +66,17 @@ public class GameManager : MonoBehaviour
     // 화면 가운데에 알림 문구를 잠깐 보여 준다 (예: 추락했을 때)
     public void ShowNotice(string message)
     {
+        ShowNotice(message, new Color(1f, 0.45f, 0.45f));
+    }
+
+    // 색을 지정해서 알림 (예: 데이터 복구는 초록)
+    public void ShowNotice(string message, Color color)
+    {
         if (noticeText == null)
         {
             return;
         }
+        noticeText.color = color;
 
         if (noticeRoutine != null)
         {
@@ -144,9 +154,31 @@ public class GameManager : MonoBehaviour
     {
         arrived[worldIndex] = value;
 
-        // 두 세계 모두 출구에 도착해 있으면 클리어
+        if (value && fragmentsCollected < fragmentsRequired)
+        {
+            ShowNotice("아직 찾지 못한 데이터가 있다");
+        }
+        CheckClear();
+    }
+
+    // DataFragment 가 호출: 데이터 조각 회수
+    public void CollectFragment(string label)
+    {
+        fragmentsCollected++;
+        ShowNotice("[DATA] 복구됨  ·  " + label, new Color(0.45f, 1f, 0.6f));
+        if (GlitchOverlay.instance != null)
+        {
+            GlitchOverlay.instance.Burst(0.3f, 0.5f);
+        }
+        CheckClear();
+    }
+
+    // 출구에 도착했고 데이터도 다 모았으면 클리어
+    private void CheckClear()
+    {
         bool allArrived = arrived[0] && (requiredArrivals < 2 || arrived[1]);
-        if (!isCleared && !isGameOver && allArrived)
+        bool allData = fragmentsCollected >= fragmentsRequired;
+        if (!isCleared && !isGameOver && allArrived && allData)
         {
             StageClear();
         }

@@ -34,6 +34,12 @@ public class EchoSystem : MonoBehaviour
     public float floorRevealRadius = 0.4f; // 소리가 지나간 바로 그 자리의 바닥 조각만 드러난다
     public bool showDots = false;          // 예전 점 표현도 같이 보일지
 
+    // 음파 동결: 손뼉 소리가 퍼지는 도중 우클릭하면 그 자리에 발판이 생긴다
+    public Material frozenMaterial;        // 굳은 소리 발판 재질 (빌더가 지정)
+    public float freezeDuration = 6f;      // 발판이 버티는 시간
+    public float freezeTileSize = 0.9f;    // 발판 한 장의 크기
+    public Color frozenColor = new Color(0.4f, 0.9f, 1f);
+
     public Color waveColor = new Color(0.70f, 0.80f, 1.00f, 0.5f);
     public Color wallColor = new Color(0.90f, 0.95f, 1.00f, 1f);
     public Color exitColor = new Color(0.40f, 1.00f, 0.55f, 1f);
@@ -204,6 +210,58 @@ public class EchoSystem : MonoBehaviour
         {
             EmitDot(wave.position, color, wave.strong ? 0.1f : 0.06f, floorDotLife, FloorDotHeight);
         }
+    }
+
+    // 우클릭: 지금 퍼지고 있는 손뼉 소리를 그 자리에서 굳힌다
+    // 손뼉(strong) 줄기마다 발판 한 장을 만들고, 그 줄기는 멈춘다 (발소리는 굳지 않는다)
+    public bool TryFreeze()
+    {
+        int made = 0;
+        for (int i = waves.Count - 1; i >= 0; i--)
+        {
+            if (!waves[i].strong)
+            {
+                continue;
+            }
+
+            CreatePlatform(waves[i].position);
+            waves.RemoveAt(i);
+            made++;
+        }
+
+        if (made > 0 && GlitchOverlay.instance != null)
+        {
+            GlitchOverlay.instance.Burst(0.12f, 0.4f);
+        }
+        return made > 0;
+    }
+
+    // 굳은 소리 발판 한 장
+    // 루트: 위치와 크기, 발밑 판정용 2D 트리거, SoundPlatform
+    // 자식 "Visual": 보이는 얇은 상자 (Unity 기본 상자. 3D 충돌체는 지운다)
+    // ※ 3D 충돌체와 2D 충돌체는 한 오브젝트에 같이 있을 수 없어서 루트와 자식으로 나눴다
+    //   (Destroy 는 프레임 끝에 지워지므로, 같은 오브젝트에 바로 2D 충돌체를 붙이면 충돌한다)
+    private void CreatePlatform(Vector2 position)
+    {
+        GameObject platform = new GameObject("Sound Platform");
+        platform.transform.SetParent(transform.parent, false);
+        platform.transform.position = new Vector3(position.x, position.y, 0f);
+        platform.transform.localScale = new Vector3(freezeTileSize, freezeTileSize, 1f);
+
+        GameObject visual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        visual.name = "Visual";
+        Destroy(visual.GetComponent<Collider>());
+        visual.transform.SetParent(platform.transform, false);
+        visual.transform.localPosition = new Vector3(0f, 0f, -0.03f);
+        visual.transform.localScale = new Vector3(1f, 1f, 0.05f);
+        visual.GetComponent<Renderer>().sharedMaterial = frozenMaterial;
+
+        BoxCollider2D trigger = platform.AddComponent<BoxCollider2D>();
+        trigger.isTrigger = true;
+
+        SoundPlatform sound = platform.AddComponent<SoundPlatform>();
+        sound.duration = freezeDuration;
+        sound.color = frozenColor;
     }
 
     // 가장 가까운 단단한 물체를 찾는다 (플레이어 자신, 시작점이 안에 있는 콜라이더는 제외)
