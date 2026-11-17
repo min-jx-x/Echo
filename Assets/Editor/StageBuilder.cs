@@ -48,14 +48,20 @@ public static class StageBuilder
 
     private const string TitleSceneName = "Title";
     private const string EndingSceneName = "Ending";
+    private const string IntroLabSceneName = "IntroLab";     // 인트로 컷신: 실습실 → 크래시 → 빨려 들어감
+    private const string AwakeningSceneName = "Awakening";   // 게임 속에서 눈을 뜬 뒤의 이야기
+    private const string EndingLabSceneName = "EndingLab";   // 엔딩 컷신: 모니터 밖으로 → 아침의 실습실
 
     // ---------- 이야기 ----------
     private static readonly string[] IntroLines =
     {
-        "새벽 3시. 컴퓨터게임 실습실.",
-        "기말 과제로 만들던 던전 게임.\n마지막 빌드 버튼을 눌렀다.",
-        "[ERROR] Renderer crashed.",
-        "눈을 떠 보니, 내가 만들던 던전 안이었다.",
+        "기말 과제로 만들던 게임.\n소리로만 세상을 보는 게임이었다.",
+    };
+
+    // 실습실 컷신 뒤: 게임 속에서 눈을 뜬다
+    private static readonly string[] AwakeningLines =
+    {
+        "눈을 떠 보니, 내가 만들던 게임 안이었다.",
         "아무것도 보이지 않는다.",
         "손뼉을 치자, 소리가 닿은 곳의 윤곽만 떠올랐다.",
         "이 게임을 다시 빌드해야 나갈 수 있다.\n흩어진 내 데이터를 찾아서.",
@@ -64,9 +70,8 @@ public static class StageBuilder
     private static readonly string[] EndingLines =
     {
         "마지막 데이터 조각이 맞춰진다.",
-        "[SYSTEM] Renderer restored. Build succeeded.",
-        "눈이 부시다.\n모니터 너머로, 실습실의 아침이 밝아 온다.",
-        PlayerName + "  ·  " + StudentId + "\n\n플레이해 주셔서 감사합니다",
+        "[SYSTEM] Rebuilding renderer...",
+        "눈이 부시다.",
     };
 
     // ---------- 크기와 색 ----------
@@ -121,7 +126,10 @@ public static class StageBuilder
         }
 
         BuildTitleScene();
+        BuildIntroLabScene();
+        BuildAwakeningScene();
         BuildEndingScene();
+        BuildEndingLabScene();
         RegisterBuildScenes();
 
         EditorSceneManager.OpenScene(SceneFolder + TitleSceneName + ".unity");
@@ -527,7 +535,7 @@ public static class StageBuilder
     //  - 모델 파일은 Y 가 위쪽이므로 X 축으로 -90도 눕혀서 이 게임의 위쪽(-Z)에 맞춘다
     //  - height 에 맞게 크기를 바꾸고, 바닥 가운데가 position 에 오도록 옮긴다
     //  - 단단한 물체: 바닥 면적만큼 2D 콜라이더 (사람이 부딪히고 소리도 튕긴다)
-    private static void AddProp(World world, string modelName, Vector2 position, float height, float yaw)
+    private static GameObject AddProp(World world, string modelName, Vector2 position, float height, float yaw)
     {
         GameObject prop = new GameObject("Prop " + modelName);
         prop.transform.SetParent(world.root, false);
@@ -538,12 +546,13 @@ public static class StageBuilder
         if (AttachModel(prop.transform, modelName, rotation, height, false, 0f, out footprint) == null)
         {
             Object.DestroyImmediate(prop);
-            return;
+            return null;
         }
 
         BoxCollider2D propCollider = prop.AddComponent<BoxCollider2D>();
         propCollider.size = footprint * 0.9f;
         prop.AddComponent<Tint>().Color = PropTint;
+        return prop;
     }
 
     // 모델을 parent 아래에 "Visual" 로 붙인다
@@ -1135,7 +1144,7 @@ public static class StageBuilder
     private static void BuildTitleScene()
     {
         Transform canvasTransform;
-        StorySequence intro = CreateStoryScene(IntroLines, SceneName(0), out canvasTransform);
+        StorySequence intro = CreateStoryScene(IntroLines, IntroLabSceneName, out canvasTransform);
         intro.playOnStart = false;
 
         GameObject titlePanel = new GameObject("Title Panel");
@@ -1163,11 +1172,237 @@ public static class StageBuilder
         EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), SceneFolder + TitleSceneName + ".unity");
     }
 
+    // 게임 속에서 눈을 뜬 뒤의 이야기 → 첫 스테이지
+    private static void BuildAwakeningScene()
+    {
+        Transform canvasTransform;
+        CreateStoryScene(AwakeningLines, SceneName(0), out canvasTransform);
+        EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), SceneFolder + AwakeningSceneName + ".unity");
+    }
+
+    // 인트로 컷신 씬: 조명이 켜진 새벽 실습실 (AI 3D 소품: 책상 세트, 의자, 서버랙)
+    // 내 자리 모니터 화면 위치는 책상 모델에서 "위쪽 38% 높이에 있는 꼭짓점들"의 범위로 찾는다 (= 모니터)
+    private static readonly Color LabFloor = new Color(0.22f, 0.23f, 0.27f);
+    private static readonly Color LabWall = new Color(0.30f, 0.32f, 0.38f);
+
+    // 실습실 씬에서 컷신 스크립트가 쓰는 것들
+    private class Lab
+    {
+        public Camera camera;
+        public Vector3 seatPosition;   // 의자에 앉은 눈 위치
+        public Vector3 screenFront;    // 내 모니터 화면 앞면 가운데
+        public Text screenText;
+        public Image screenBackground;
+        public Light[] roomLights;
+        public Light screenLight;
+        public Text subtitle;
+        public Image blackout;
+        public Transform canvas;
+    }
+
+    // 인트로: 새벽 (푸른빛), 빌드 → 크래시 → 빨려 들어감 → 깨어남
+    private static void BuildIntroLabScene()
+    {
+        Lab lab = CreateLab(false);
+        IntroCutscene cutscene = lab.canvas.gameObject.AddComponent<IntroCutscene>();
+        cutscene.cam = lab.camera;
+        cutscene.screenPoint = lab.screenFront;
+        cutscene.screenText = lab.screenText;
+        cutscene.screenBackground = lab.screenBackground;
+        cutscene.subtitle = lab.subtitle;
+        cutscene.blackout = lab.blackout;
+        cutscene.roomLights = lab.roomLights;
+        cutscene.screenLight = lab.screenLight;
+        cutscene.nextScene = AwakeningSceneName;
+        cutscene.crashClip = LoadClip("crash");
+        EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), SceneFolder + IntroLabSceneName + ".unity");
+    }
+
+    // 엔딩: 아침 (따뜻한 빛), 모니터 밖으로 빠져나와 빌드 성공 화면 → 타이틀
+    private static void BuildEndingLabScene()
+    {
+        Lab lab = CreateLab(true);
+        EndingCutscene cutscene = lab.canvas.gameObject.AddComponent<EndingCutscene>();
+        cutscene.cam = lab.camera;
+        cutscene.seatPosition = lab.seatPosition;
+        cutscene.screenPoint = lab.screenFront;
+        cutscene.screenText = lab.screenText;
+        cutscene.subtitle = lab.subtitle;
+        cutscene.blackout = lab.blackout;
+        cutscene.credit = PlayerName + "  ·  " + StudentId;
+        cutscene.nextScene = TitleSceneName;
+        cutscene.successClip = LoadClip("build_success");
+        lab.blackout.color = Color.black; // 암전 상태에서 시작
+        EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), SceneFolder + EndingLabSceneName + ".unity");
+    }
+
+    // 실습실: 방, AI 소품, 조명, 카메라(내 자리), 모니터 화면, 자막
+    // 내 모니터 위치는 책상 모델에서 "위쪽 38% 높이에 있는 꼭짓점들"의 범위로 찾는다 (= 모니터)
+    private static Lab CreateLab(bool morning)
+    {
+        Lab result = new Lab();
+        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        RenderSettings.skybox = null;
+        RenderSettings.ambientMode = AmbientMode.Flat;
+        RenderSettings.ambientLight = morning ? new Color(0.42f, 0.36f, 0.30f) : new Color(0.16f, 0.18f, 0.24f); // 아침: 따뜻하게 / 새벽: 푸르스름하게
+
+        GameObject volumeObject = new GameObject("Post Process Volume");
+        Volume volume = volumeObject.AddComponent<Volume>();
+        volume.isGlobal = true;
+        volume.sharedProfile = GetVolumeProfile();
+
+        World lab = new World();
+        lab.root = new GameObject("Lab").transform;
+
+        // 방: 바닥 + 벽 4면
+        CreateBox(lab.root, "Floor", Vector2.zero, new Vector2(12f, 10f), LabFloor, 0.02f);
+        CreateBox(lab.root, "Wall North", new Vector2(0f, 5.1f), new Vector2(12.4f, 0.2f), LabWall, 2.6f);
+        CreateBox(lab.root, "Wall South", new Vector2(0f, -5.1f), new Vector2(12.4f, 0.2f), LabWall, 2.6f);
+        CreateBox(lab.root, "Wall East", new Vector2(6.1f, 0f), new Vector2(0.2f, 10.4f), LabWall, 2.6f);
+        CreateBox(lab.root, "Wall West", new Vector2(-6.1f, 0f), new Vector2(0.2f, 10.4f), LabWall, 2.6f);
+
+        // 책상 3줄 x 3자리 (모니터는 -Y 를 본다). 가운데 줄 가운데가 내 자리
+        GameObject myDesk = null;
+        float[] rows = { -2.4f, 0f, 2.4f };
+        float[] columns = { -3.2f, 0f, 3.2f };
+        foreach (float y in rows)
+        {
+            foreach (float x in columns)
+            {
+                GameObject desk = AddProp(lab, "desk_set", new Vector2(x, y), 0.8f, 180f);
+                if (x == 0f && y == 0f)
+                {
+                    myDesk = desk; // 내 의자는 카메라가 앉아 있으니 뺀다
+                }
+                else
+                {
+                    AddProp(lab, "chair", new Vector2(x, y - 0.45f), 0.55f, 0f);
+                }
+            }
+        }
+        AddProp(lab, "server_rack", new Vector2(-5.4f, 4.4f), 1.6f, 180f);
+        AddProp(lab, "server_rack", new Vector2(-4.5f, 4.4f), 1.6f, 180f);
+        AddProp(lab, "server_rack", new Vector2(5.4f, 4.4f), 1.6f, 180f);
+
+        // 내 모니터 위치 찾기 (모델이 없으면 대략적인 위치)
+        Vector3 screenCenter = new Vector3(0f, 0f, -0.62f);
+        Vector2 screenSize = new Vector2(0.4f, 0.25f);
+        float screenFrontY = -0.05f;
+        if (myDesk != null)
+        {
+            Transform visual = myDesk.transform.Find("Visual");
+            Vector3[] vertices = visual.GetComponent<MeshFilter>().sharedMesh.vertices;
+            float top = float.MaxValue, bottom = float.MinValue;
+            foreach (Vector3 v in vertices)
+            {
+                float z = visual.TransformPoint(v).z;
+                top = Mathf.Min(top, z);       // 위쪽 = -Z 이므로 가장 작은 값이 꼭대기
+                bottom = Mathf.Max(bottom, z);
+            }
+            float threshold = bottom + (top - bottom) * 0.62f;
+            Bounds monitor = new Bounds();
+            bool any = false;
+            foreach (Vector3 v in vertices)
+            {
+                Vector3 p = visual.TransformPoint(v);
+                if (p.z > threshold) continue;
+                if (!any) { monitor = new Bounds(p, Vector3.zero); any = true; }
+                else monitor.Encapsulate(p);
+            }
+            if (any)
+            {
+                screenCenter = monitor.center;
+                screenSize = new Vector2(monitor.size.x * 0.85f, monitor.size.z * 0.8f);
+                screenFrontY = monitor.min.y - 0.01f; // 모니터 앞면 (카메라 쪽 = -Y)
+            }
+        }
+        result.screenFront = new Vector3(screenCenter.x, screenFrontY, screenCenter.z);
+
+        // 카메라 = 의자에 앉은 내 눈 (화면보다 조금 위에서 내려다본다)
+        GameObject cameraObject = new GameObject("Camera");
+        Camera camera = cameraObject.AddComponent<Camera>();
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = new Color(0.02f, 0.02f, 0.04f);
+        camera.fieldOfView = 60f;
+        camera.nearClipPlane = 0.02f;
+        cameraObject.AddComponent<AudioListener>();
+        result.seatPosition = result.screenFront + new Vector3(0f, -0.75f, -0.08f);
+        cameraObject.transform.position = result.seatPosition;
+        cameraObject.transform.rotation = Quaternion.LookRotation(result.screenFront - result.seatPosition, Vector3.back);
+        result.camera = camera;
+
+        // 모니터 화면: 월드 공간 UI (어두워도 보이는 화면)
+        GameObject screenObject = new GameObject("Monitor Screen");
+        Canvas screenCanvas = screenObject.AddComponent<Canvas>();
+        screenCanvas.renderMode = RenderMode.WorldSpace;
+        RectTransform screenRect = screenObject.GetComponent<RectTransform>();
+        screenRect.sizeDelta = new Vector2(800f, 500f);
+        screenRect.position = result.screenFront;
+        screenRect.rotation = Quaternion.LookRotation(Vector3.up, Vector3.back); // 화면 앞면이 카메라(-Y)를 본다
+        screenRect.localScale = new Vector3(screenSize.x / 800f, screenSize.y / 500f, 1f);
+        Image screenBackground = new GameObject("Background").AddComponent<Image>();
+        screenBackground.transform.SetParent(screenObject.transform, false);
+        screenBackground.color = morning ? new Color(0.03f, 0.10f, 0.08f) : new Color(0.03f, 0.06f, 0.12f);
+        RectTransform backgroundRect = screenBackground.rectTransform;
+        backgroundRect.anchorMin = Vector2.zero;
+        backgroundRect.anchorMax = Vector2.one;
+        backgroundRect.offsetMin = backgroundRect.offsetMax = Vector2.zero;
+        result.screenBackground = screenBackground;
+        result.screenText = CreateText(screenObject.transform, "Console", "", 30,
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(740f, 450f), new Color(0.6f, 1f, 0.75f));
+        result.screenText.alignment = TextAnchor.UpperLeft;
+
+        // 조명: 천장 등 3개 + 모니터 빛 (+ 아침이면 창문 쪽 햇살)
+        Color ceiling = morning ? new Color(1f, 0.92f, 0.8f) : new Color(0.85f, 0.9f, 1f);
+        result.roomLights = new[]
+        {
+            AddGlow(lab.root, "Ceiling Light A", new Vector2(-2.5f, 0f), 2.4f, ceiling, 9f, 8f),
+            AddGlow(lab.root, "Ceiling Light B", new Vector2(2.5f, 1.5f), 2.4f, ceiling, 9f, 8f),
+            AddGlow(lab.root, "Ceiling Light C", new Vector2(0f, -3f), 2.4f, ceiling, 9f, 8f),
+        };
+        result.screenLight = AddGlow(lab.root, "Screen Glow", new Vector2(result.screenFront.x, result.screenFront.y - 0.25f), -result.screenFront.z,
+            morning ? new Color(0.5f, 1f, 0.7f) : new Color(0.45f, 0.65f, 1f), 2.5f, 1.5f);
+        if (morning)
+        {
+            GameObject sunObject = new GameObject("Morning Sun");
+            Light sun = sunObject.AddComponent<Light>();
+            sun.type = UnityEngine.LightType.Directional;
+            sun.color = new Color(1f, 0.82f, 0.6f);
+            sun.intensity = 1.2f;
+            sunObject.transform.rotation = Quaternion.LookRotation(new Vector3(-1f, 0.4f, 0.6f), Vector3.back); // 동쪽 위에서 비스듬히
+        }
+
+        // 화면 UI: 검은 판, 자막, 건너뛰기 안내, 글리치
+        GameObject canvasObject = new GameObject("Canvas");
+        Canvas canvas = canvasObject.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.matchWidthOrHeight = 0.5f;
+        result.canvas = canvasObject.transform;
+        Image blackout = new GameObject("Blackout").AddComponent<Image>();
+        blackout.transform.SetParent(canvasObject.transform, false);
+        blackout.color = new Color(0f, 0f, 0f, 0f);
+        blackout.raycastTarget = false;
+        RectTransform blackoutRect = blackout.rectTransform;
+        blackoutRect.anchorMin = Vector2.zero;
+        blackoutRect.anchorMax = Vector2.one;
+        blackoutRect.offsetMin = blackoutRect.offsetMax = Vector2.zero;
+        result.blackout = blackout;
+        result.subtitle = CreateText(canvasObject.transform, "Subtitle", "", 40,
+            new Vector2(0.5f, 0f), new Vector2(0f, 110f), new Vector2(1600f, 80f), new Color(0.95f, 0.95f, 1f));
+        CreateText(canvasObject.transform, "Skip Text", "Enter: 건너뛰기", 22,
+            new Vector2(1f, 0f), new Vector2(-130f, 40f), new Vector2(240f, 40f), new Color(1f, 1f, 1f, 0.35f));
+        AddGlitchOverlay(canvasObject.transform, camera);
+        return result;
+    }
+
     // 엔딩: 이야기의 결말 + 자기소개 → 타이틀로
     private static void BuildEndingScene()
     {
         Transform canvasTransform;
-        CreateStoryScene(EndingLines, TitleSceneName, out canvasTransform);
+        CreateStoryScene(EndingLines, EndingLabSceneName, out canvasTransform);
         EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), SceneFolder + EndingSceneName + ".unity");
     }
 
@@ -1636,11 +1871,14 @@ public static class StageBuilder
         // 게임은 빌드 목록의 첫 씬(타이틀)부터 시작한다
         List<string> ordered = new List<string>();
         ordered.Add(TitleSceneName);
+        ordered.Add(IntroLabSceneName);
+        ordered.Add(AwakeningSceneName);
         for (int i = 0; i < StageBuilders.Length; i++)
         {
             ordered.Add(SceneName(i));
         }
         ordered.Add(EndingSceneName);
+        ordered.Add(EndingLabSceneName);
 
         foreach (string sceneName in ordered)
         {
