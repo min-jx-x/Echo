@@ -141,6 +141,11 @@ public static class StageBuilder
         AddWall(world, "Inner Wall A", new Vector2(-1f, -1.5f), new Vector2(7f, 0.5f)); // 오른쪽으로 돌아간다
         AddWall(world, "Inner Wall B", new Vector2(1f, 1.5f), new Vector2(7f, 0.5f));   // 왼쪽으로 돌아간다
 
+        // 컴퓨터실 소품 (AI 3D 모델)
+        AddDeskSpot(world, new Vector2(-4f, -4.3f), -90f);
+        AddDeskSpot(world, new Vector2(4f, 0f), 90f);
+        AddDeskSpot(world, new Vector2(-4f, 4.4f), -90f);
+
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
 
@@ -267,6 +272,11 @@ public static class StageBuilder
         AddPit(world, new Vector2(0f, -1.4f), new Vector2(9f, 2.4f)); // 첫 번째 구덩이: y -2.6 ~ -0.2
         AddPit(world, new Vector2(0f, 2.4f), new Vector2(9f, 2.4f));  // 두 번째 구덩이: y 1.2 ~ 3.6 (사이 땅 -0.2 ~ 1.2)
         AddDataFragment(stage, new Vector2(2.5f, 2.4f), "이름: " + PlayerName);
+        // 컴퓨터실 소품 (가운데 땅은 손뼉 칠 자리라 비워 둔다)
+        AddDeskSpot(world, new Vector2(-4f, -4.4f), -90f);
+        AddDeskSpot(world, new Vector2(4f, -4.4f), 90f);
+        AddDeskSpot(world, new Vector2(4f, 4.6f), 90f);
+
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
 
@@ -305,6 +315,9 @@ public static class StageBuilder
 
         AddReflector(world, new Vector2(3f, 1f), 0f);
         AddReflector(world, new Vector2(-3f, 1f), 45f);
+
+        // 컴퓨터실 소품: 반사판 소리 길을 막지 않게 왼쪽 아래 구석에만
+        AddDeskSpot(world, new Vector2(-4f, -4.6f), -90f);
 
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
@@ -375,6 +388,10 @@ public static class StageBuilder
         AddPit(world, new Vector2(-1.975f, -4.625f), new Vector2(1.95f, 1.75f)); // x -2.95 ~ -1.0, y -5.5 ~ -3.75
         stage.echo.freezeCharges = 2;
         stage.echo.freezeDuration = 4f;
+
+        // 컴퓨터실 소품
+        AddDeskSpot(world, new Vector2(4f, -4.6f), 90f);
+        AddDeskSpot(world, new Vector2(-4f, 4.4f), -90f);
 
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0.5f, -4.5f));
@@ -450,6 +467,14 @@ public static class StageBuilder
         AddCorruptCore(stage, gc, new Vector2(-3.8f, -4.6f), corruptHum, 0.95f);
         AddCorruptCore(stage, gc, new Vector2(-3.7f, 2.6f), corruptHum, 1.15f);
 
+        // 서버실: 서버랙 (코어 소리가 서버에서 울리는 느낌). 지그재그 길을 막지 않게 벽에 붙여 둔다
+        AddProp(world, "server_rack", new Vector2(-2.2f, -5.05f), 1.6f, 0f);
+        AddProp(world, "server_rack", new Vector2(2.2f, -5.05f), 1.6f, 0f);
+        AddProp(world, "server_rack", new Vector2(3f, -0.12f), 1.6f, 180f);
+        AddProp(world, "server_rack", new Vector2(2.5f, 1.15f), 1.6f, 0f);
+        AddProp(world, "server_rack", new Vector2(2.7f, 5.05f), 1.6f, 180f);
+        AddProp(world, "server_rack", new Vector2(3.55f, 5.05f), 1.6f, 180f);
+
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
 
@@ -481,6 +506,74 @@ public static class StageBuilder
         SoundCore sound = core.AddComponent<SoundCore>();
         sound.humClip = hum;
         sound.pitch = pitch;
+    }
+
+    // ======================================================================
+    //  AI 로 만든 3D 소품 (Hi3D 생성 → Bambu Studio 로 단순화 → STL → OBJ 변환, Assets/Models)
+    // ======================================================================
+
+    private static readonly Color PropTint = new Color(0.32f, 0.34f, 0.40f);
+
+    // 책상 세트 + 의자 한 자리. yaw 는 모니터가 바라보는 방향 (0 = +Y, -90 = +X, 90 = -X, 180 = -Y)
+    private static void AddDeskSpot(World world, Vector2 position, float yaw)
+    {
+        AddProp(world, "desk_set", position, 0.8f, yaw);
+        Vector2 front = Quaternion.Euler(0f, 0f, yaw) * Vector2.up; // 모니터 앞쪽 = 사람이 앉는 쪽
+        AddProp(world, "chair", position + front * 0.45f, 0.55f, yaw + 180f);
+    }
+
+    // 소품 하나 배치
+    //  - 모델 파일은 Y 가 위쪽이므로 X 축으로 -90도 눕혀서 이 게임의 위쪽(-Z)에 맞춘다
+    //  - height 에 맞게 크기를 바꾸고, 바닥 가운데가 position 에 오도록 옮긴다
+    //  - 단단한 물체: 바닥 면적만큼 2D 콜라이더 (사람이 부딪히고 소리도 튕긴다)
+    private static void AddProp(World world, string modelName, Vector2 position, float height, float yaw)
+    {
+        Mesh mesh = LoadModelMesh(modelName);
+        if (mesh == null)
+        {
+            Debug.LogWarning("모델을 찾을 수 없음: Assets/Models/" + modelName + ".obj");
+            return;
+        }
+
+        GameObject prop = new GameObject("Prop " + modelName);
+        prop.transform.SetParent(world.root, false);
+        prop.transform.localPosition = position;
+
+        GameObject visual = new GameObject("Visual");
+        visual.transform.SetParent(prop.transform, false);
+        visual.AddComponent<MeshFilter>().sharedMesh = mesh;
+        visual.AddComponent<MeshRenderer>().sharedMaterial = litMaterial;
+
+        Bounds bounds = mesh.bounds;
+        float scale = height / bounds.size.y;
+        Quaternion rotation = Quaternion.Euler(0f, 0f, yaw) * Quaternion.Euler(-90f, 0f, 0f);
+        Vector3 bottomCenter = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+        visual.transform.localRotation = rotation;
+        visual.transform.localScale = Vector3.one * scale;
+        visual.transform.localPosition = -(rotation * (bottomCenter * scale));
+
+        Vector3 size = rotation * (bounds.size * scale);
+        BoxCollider2D propCollider = prop.AddComponent<BoxCollider2D>();
+        propCollider.size = new Vector2(Mathf.Abs(size.x), Mathf.Abs(size.y)) * 0.9f;
+
+        prop.AddComponent<Tint>().Color = PropTint;
+    }
+
+    // OBJ 안의 메시. 실행 중에 꼭짓점을 읽어 윤곽선을 만들므로 "Read/Write" 를 켜 둔다 (빌드에서도 읽을 수 있게)
+    private static Mesh LoadModelMesh(string modelName)
+    {
+        string path = "Assets/Models/" + modelName + ".obj";
+        ModelImporter importer = AssetImporter.GetAtPath(path) as ModelImporter;
+        if (importer == null)
+        {
+            return null;
+        }
+        if (!importer.isReadable)
+        {
+            importer.isReadable = true;
+            importer.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAllAssetsAtPath(path).OfType<Mesh>().FirstOrDefault();
     }
 
     // ======================================================================
