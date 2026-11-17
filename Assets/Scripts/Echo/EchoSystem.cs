@@ -75,6 +75,10 @@ public class EchoSystem : MonoBehaviour
     // 마지막으로 손뼉을 친 시각 (GarbageCollector 가 읽는다)
     public float LastClapTime { get { return lastPlayerEchoTime; } }
 
+    // 손뼉을 칠 때 발밑에 퍼지는 동심원 (연출)
+    public Material rippleMaterial;     // 빌더가 지정 (스스로 빛나는 반투명 재질)
+    public int rippleRings = 3;
+
     public Color waveColor = new Color(0.70f, 0.80f, 1.00f, 0.5f);
     public Color wallColor = new Color(0.90f, 0.95f, 1.00f, 1f);
     public Color exitColor = new Color(0.40f, 1.00f, 0.55f, 1f);
@@ -153,6 +157,7 @@ public class EchoSystem : MonoBehaviour
             }
         }
         SoundCore.DuckAll(); // 내 손뼉 소리에 코어 소리가 잠깐 묻힌다
+        SpawnRipple(origin);
         SoundFrequency current = allowFrequency ? frequency : SoundFrequency.Mid;
         PlayVoice(clapClip, 1f, current == SoundFrequency.Low ? 0.7f : current == SoundFrequency.High ? 1.5f : 1f);
         switch (current)
@@ -168,6 +173,18 @@ public class EchoSystem : MonoBehaviour
                 break;
         }
         return true;
+    }
+
+    private void SpawnRipple(Vector2 origin)
+    {
+        if (rippleMaterial == null)
+        {
+            return;
+        }
+        SoundFrequency current = allowFrequency ? frequency : SoundFrequency.Mid;
+        Color color = current == SoundFrequency.Low ? lowColor : current == SoundFrequency.High ? highColor : new Color(0.4f, 0.75f, 1f);
+        float rippleSpeed = current == SoundFrequency.Low ? lowSpeed : current == SoundFrequency.High ? highSpeed : speed;
+        EchoRipple.Spawn(origin, rippleMaterial, color, rippleSpeed, rippleRings);
     }
 
     // 과부하 시작 (손뼉을 너무 많이 쳤거나, 가짜 코어를 밟았을 때)

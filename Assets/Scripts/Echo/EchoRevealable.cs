@@ -12,11 +12,14 @@ public class EchoRevealable : MonoBehaviour
     public Material glowMaterial;     // 선 재질 (빌더가 지정)
     public float intensity = 0.8f;    // 선 밝기 (낮을수록 희미하다)
     public float lineWidth = 0.02f;   // 선 굵기
+    public bool gridLines = true;     // 키 큰 조각(벽, 문)에 가로 격자선을 더 그린다 (와이어프레임 느낌)
+    public float gridIntensity = 0.45f;
 
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
     private Renderer[] parts;         // 조각들 (실제 상자)
     private LineRenderer[] outlines;  // 조각마다 하나씩 만든 윤곽선
+    private LineRenderer[] grids;     // 벽 조각의 가로 격자선 (없으면 null)
     private float[] levels;           // 조각별 밝기 (1 = 막 소리가 닿음, 0 = 사라짐)
     private float[] durations;        // 조각별 사라지는 데 걸리는 시간
     private Color[] colors;           // 조각별 색
@@ -27,6 +30,7 @@ public class EchoRevealable : MonoBehaviour
         block = new MaterialPropertyBlock();
         parts = GetComponentsInChildren<MeshRenderer>(true);
         outlines = new LineRenderer[parts.Length];
+        grids = new LineRenderer[parts.Length];
         levels = new float[parts.Length];
         durations = new float[parts.Length];
         colors = new Color[parts.Length];
@@ -34,6 +38,14 @@ public class EchoRevealable : MonoBehaviour
         for (int i = 0; i < parts.Length; i++)
         {
             outlines[i] = CreateOutline(parts[i].transform);
+
+            // 높이가 0.8 넘는 조각(벽, 문)만 격자선을 단다 (바닥, 구덩이, 발판은 제외)
+            if (gridLines && parts[i].bounds.size.z > 0.8f)
+            {
+                grids[i] = CreateOutline(parts[i].transform);
+                grids[i].positionCount = 10;
+                grids[i].widthMultiplier = lineWidth * 0.7f;
+            }
         }
     }
 
@@ -79,6 +91,11 @@ public class EchoRevealable : MonoBehaviour
             durations[i] = Mathf.Max(0.1f, duration);
             colors[i] = color;
             outlines[i].enabled = true;
+            if (grids[i] != null)
+            {
+                SetGridRings(grids[i], parts[i].transform);
+                grids[i].enabled = true;
+            }
             ApplyLine(i);
         }
     }
@@ -96,6 +113,7 @@ public class EchoRevealable : MonoBehaviour
             if (levels[i] <= 0f)
             {
                 outlines[i].enabled = false;
+                if (grids[i] != null) grids[i].enabled = false;
             }
             else
             {
@@ -114,6 +132,31 @@ public class EchoRevealable : MonoBehaviour
         outlines[i].GetPropertyBlock(block);
         block.SetColor(BaseColorId, color);
         outlines[i].SetPropertyBlock(block);
+
+        if (grids[i] != null)
+        {
+            Color gridColor = colors[i] * intensity * gridIntensity;
+            gridColor.a = fade;
+            grids[i].GetPropertyBlock(block);
+            block.SetColor(BaseColorId, gridColor);
+            grids[i].SetPropertyBlock(block);
+        }
+    }
+
+    // 벽 둘레를 1/3, 2/3 높이에서 한 바퀴씩 도는 가로선 두 줄 (사이는 모서리를 따라 올라간다)
+    private static void SetGridRings(LineRenderer line, Transform part)
+    {
+        Vector3[] points = new Vector3[10];
+        float[] heights = { 0.5f - 1f / 3f, 0.5f - 2f / 3f }; // 로컬 z: +0.5 = 바닥, -0.5 = 위
+        Vector2[] corners = { new Vector2(-0.5f, -0.5f), new Vector2(0.5f, -0.5f), new Vector2(0.5f, 0.5f), new Vector2(-0.5f, 0.5f), new Vector2(-0.5f, -0.5f) };
+        for (int ring = 0; ring < 2; ring++)
+        {
+            for (int k = 0; k < 5; k++)
+            {
+                points[ring * 5 + k] = part.TransformPoint(new Vector3(corners[k].x, corners[k].y, heights[ring]));
+            }
+        }
+        line.SetPositions(points);
     }
 
     // 상자의 모서리 12개를 한 붓 그리기로 잇는다 (점 16개, 몇 개 모서리는 두 번 지나간다)

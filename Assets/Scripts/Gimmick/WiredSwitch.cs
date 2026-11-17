@@ -14,10 +14,10 @@ public class WiredSwitch : MonoBehaviour, IInteractable
     {
         if (gates == null || gates.Length == 0)
         {
-            // 가짜 스위치: 딸깍 소리만 나고 아무 일도 없다
-            if (echo != null) echo.Emit(transform.position, 12, 0.4f);
-            if (GameManager.instance != null) GameManager.instance.ShowNotice("딸깍... 아무 데도 연결되지 않은 스위치다");
-            if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.15f, 0.5f);
+            // 가짜 스위치: 합선! 에코 렌더러가 과부하된다 (3초간 완전한 어둠)
+            if (echo != null) echo.ForceOverload();
+            if (GameManager.instance != null) GameManager.instance.ShowNotice("[SHORT CIRCUIT] 잘못된 회로: 렌더러 과부하");
+            if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.6f, 1f);
             return;
         }
 
