@@ -305,8 +305,8 @@ public static class StageBuilder
         // 센서 홈: 가로벽(출구 앞) 바로 아래, 좌우가 막혀 있어 아래(R2)에서 오는 소리만 들어간다
         AddWall(world, "Pocket Left", new Vector2(-3.6f, 1.93f), new Vector2(0.2f, 0.65f));
         AddWall(world, "Pocket Right", new Vector2(-2.4f, 1.93f), new Vector2(0.2f, 0.65f));
-        GameObject sensorObject = CreateBox(world.root, "Sound Sensor", new Vector2(-3f, 2.08f), new Vector2(0.8f, 0.3f), Yellow, 1.2f);
-        sensorObject.AddComponent<BoxCollider2D>();
+        GameObject sensorObject = CreateModelDevice(world.root, "Sound Sensor", "mic", new Vector2(-3f, 2.08f), new Vector2(0.8f, 0.3f), Yellow,
+            Quaternion.Euler(0f, 0f, 180f) * Quaternion.Euler(-90f, 0f, 0f), 1f, false); // 마이크가 아래쪽(반사판 R2)을 본다
         SoundSensor sensor = sensorObject.AddComponent<SoundSensor>();
         sensor.gates = new[] { gate };
         sensor.echo = stage.echo;
@@ -328,8 +328,8 @@ public static class StageBuilder
     // 회전 반사판: 얇은 판. 2D 콜라이더(단단함)가 함께 돌아가서 소리가 꺾이는 방향이 바뀐다
     private static void AddReflector(World world, Vector2 localPosition, float startAngle)
     {
-        GameObject reflectorObject = CreateBox(world.root, "Sound Reflector", localPosition, new Vector2(1.4f, 0.15f), new Color(0.75f, 0.8f, 1f), 1.2f);
-        reflectorObject.AddComponent<BoxCollider2D>();
+        GameObject reflectorObject = CreateModelDevice(world.root, "Sound Reflector", "reflector", localPosition, new Vector2(1.4f, 0.15f), new Color(0.75f, 0.8f, 1f),
+            Quaternion.Euler(-90f, 0f, 0f), 1.4f, true); // 판의 가로 폭을 1.4 에 맞춘다
         SoundReflector reflector = reflectorObject.AddComponent<SoundReflector>();
         reflector.angle = startAngle;
         reflectorObject.transform.localRotation = Quaternion.Euler(0f, 0f, startAngle);
@@ -484,8 +484,9 @@ public static class StageBuilder
     // 가짜 코어: 데이터 조각과 똑같이 생겼지만 밟으면 과부하 + GC 가 바로 다가온다
     private static void AddCorruptCore(Stage stage, GarbageCollector gc, Vector2 localPosition, AudioClip hum, float pitch)
     {
-        GameObject core = CreateBox(stage.world.root, "Corrupt Core", localPosition, new Vector2(0.5f, 0.5f), new Color(0.4f, 0.85f, 1f), 0.5f);
-        BoxCollider2D coreCollider = core.AddComponent<BoxCollider2D>();
+        GameObject core = CreateDataDrive(stage.world.root, "Corrupt Core", localPosition);
+        BoxCollider2D coreCollider = core.GetComponent<BoxCollider2D>(); // SSD 모델이면 이미 있고, 상자로 대신했으면 없다
+        if (coreCollider == null) coreCollider = core.AddComponent<BoxCollider2D>();
         coreCollider.isTrigger = true;
         CorruptCore corrupt = core.AddComponent<CorruptCore>();
         corrupt.echo = stage.echo;
@@ -528,35 +529,120 @@ public static class StageBuilder
     //  - 단단한 물체: 바닥 면적만큼 2D 콜라이더 (사람이 부딪히고 소리도 튕긴다)
     private static void AddProp(World world, string modelName, Vector2 position, float height, float yaw)
     {
-        Mesh mesh = LoadModelMesh(modelName);
-        if (mesh == null)
-        {
-            Debug.LogWarning("모델을 찾을 수 없음: Assets/Models/" + modelName + ".obj");
-            return;
-        }
-
         GameObject prop = new GameObject("Prop " + modelName);
         prop.transform.SetParent(world.root, false);
         prop.transform.localPosition = position;
 
+        Vector2 footprint;
+        Quaternion rotation = Quaternion.Euler(0f, 0f, yaw) * Quaternion.Euler(-90f, 0f, 0f);
+        if (AttachModel(prop.transform, modelName, rotation, height, false, 0f, out footprint) == null)
+        {
+            Object.DestroyImmediate(prop);
+            return;
+        }
+
+        BoxCollider2D propCollider = prop.AddComponent<BoxCollider2D>();
+        propCollider.size = footprint * 0.9f;
+        prop.AddComponent<Tint>().Color = PropTint;
+    }
+
+    // 모델을 parent 아래에 "Visual" 로 붙인다
+    //  rotation : 모델 파일(Y 위쪽) → 게임 방향. Euler(-90,0,0) 이면 똑바로 선다 (게임의 위쪽 = -Z)
+    //  size     : fitWidth 가 false 면 높이, true 면 가로(X) 폭을 이 값에 맞춘다
+    //  lift     : 바닥에서 띄우는 높이
+    //  footprint: 바닥에 닿는 면적 (콜라이더 크기 계산용)
+    // 바닥 가운데가 parent 의 원점(바닥 위 lift)에 오도록 옮긴다
+    private static GameObject AttachModel(Transform parent, string modelName, Quaternion rotation, float size, bool fitWidth, float lift, out Vector2 footprint)
+    {
+        footprint = Vector2.zero;
+        Mesh mesh = LoadModelMesh(modelName);
+        if (mesh == null)
+        {
+            Debug.LogWarning("모델을 찾을 수 없음: Assets/Models/" + modelName + ".obj");
+            return null;
+        }
+
+        // 돌린 뒤의 크기 (모서리 8개를 돌려서 최소/최대)
+        Bounds bounds = mesh.bounds;
+        Vector3 min = Vector3.one * float.MaxValue;
+        Vector3 max = Vector3.one * float.MinValue;
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3 corner = new Vector3(
+                (i & 1) == 0 ? bounds.min.x : bounds.max.x,
+                (i & 2) == 0 ? bounds.min.y : bounds.max.y,
+                (i & 4) == 0 ? bounds.min.z : bounds.max.z);
+            Vector3 turned = rotation * corner;
+            min = Vector3.Min(min, turned);
+            max = Vector3.Max(max, turned);
+        }
+        Vector3 extent = max - min;
+        float scale = size / (fitWidth ? extent.x : extent.z);
+
         GameObject visual = new GameObject("Visual");
-        visual.transform.SetParent(prop.transform, false);
+        visual.transform.SetParent(parent, false);
         visual.AddComponent<MeshFilter>().sharedMesh = mesh;
         visual.AddComponent<MeshRenderer>().sharedMaterial = litMaterial;
-
-        Bounds bounds = mesh.bounds;
-        float scale = height / bounds.size.y;
-        Quaternion rotation = Quaternion.Euler(0f, 0f, yaw) * Quaternion.Euler(-90f, 0f, 0f);
-        Vector3 bottomCenter = new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
         visual.transform.localRotation = rotation;
         visual.transform.localScale = Vector3.one * scale;
-        visual.transform.localPosition = -(rotation * (bottomCenter * scale));
+        // 가로·세로는 가운데, 높이는 바닥(+Z 쪽 끝)을 기준으로
+        visual.transform.localPosition = new Vector3(
+            -(min.x + max.x) / 2f * scale,
+            -(min.y + max.y) / 2f * scale,
+            -max.z * scale - lift);
 
-        Vector3 size = rotation * (bounds.size * scale);
-        BoxCollider2D propCollider = prop.AddComponent<BoxCollider2D>();
-        propCollider.size = new Vector2(Mathf.Abs(size.x), Mathf.Abs(size.y)) * 0.9f;
+        footprint = new Vector2(extent.x, extent.y) * scale;
+        return visual;
+    }
 
-        prop.AddComponent<Tint>().Color = PropTint;
+    // 퍼즐 장치를 AI 모델로: 판정(2D 콜라이더)은 예전 상자 크기 그대로, 보이는 것만 모델
+    // 모델이 없으면 예전 상자로 대신한다
+    private static GameObject CreateModelDevice(Transform parent, string name, string modelName, Vector2 localPosition, Vector2 colliderSize, Color color,
+        Quaternion rotation, float size, bool fitWidth)
+    {
+        GameObject root = new GameObject(name);
+        root.transform.SetParent(parent, false);
+        root.transform.localPosition = localPosition;
+        Vector2 footprint;
+        if (AttachModel(root.transform, modelName, rotation, size, fitWidth, 0f, out footprint) == null)
+        {
+            Object.DestroyImmediate(root);
+            GameObject box = CreateBox(parent, name, localPosition, colliderSize, color, 1.2f);
+            box.AddComponent<BoxCollider2D>();
+            return box;
+        }
+        root.AddComponent<BoxCollider2D>().size = colliderSize;
+        root.AddComponent<Tint>().Color = color;
+        return root;
+    }
+
+    // SSD 모델 (데이터 조각, 가짜 코어 공용): 세운 채로 바닥에서 조금 떠서 천천히 돈다
+    // 판정은 0.5 x 0.5 트리거 (예전 상자와 같은 크기)
+    private static GameObject CreateDataDrive(Transform parent, string name, Vector2 localPosition)
+    {
+        GameObject root = new GameObject(name);
+        root.transform.SetParent(parent, false);
+        root.transform.localPosition = localPosition;
+
+        const float height = 0.5f;
+        const float lift = 0.2f;
+        GameObject pivot = new GameObject("Spinner");
+        pivot.transform.SetParent(root.transform, false);
+        pivot.transform.localPosition = new Vector3(0f, 0f, -(lift + height / 2f)); // 회전 중심 = 모델 가운데
+        Vector2 footprint;
+        // 회전 없음: 모델의 얇은 쪽(Y)이 수평이 되어 SSD 가 세워진다
+        if (AttachModel(pivot.transform, "ssd", Quaternion.identity, height, false, -height / 2f, out footprint) == null)
+        {
+            // 모델이 없으면 예전처럼 상자
+            Object.DestroyImmediate(root);
+            return CreateBox(parent, name, localPosition, new Vector2(0.5f, 0.5f), new Color(0.4f, 0.85f, 1f), 0.5f);
+        }
+        pivot.AddComponent<ModelSpinner>();
+
+        BoxCollider2D trigger = root.AddComponent<BoxCollider2D>();
+        trigger.size = new Vector2(0.5f, 0.5f);
+        root.AddComponent<Tint>().Color = new Color(0.4f, 0.85f, 1f);
+        return root;
     }
 
     // OBJ 안의 메시. 실행 중에 꼭짓점을 읽어 윤곽선을 만들므로 "Read/Write" 를 켜 둔다 (빌드에서도 읽을 수 있게)
@@ -883,8 +969,9 @@ public static class StageBuilder
     // 데이터 조각: 작은 상자. 소리가 닿으면 하늘색으로 드러나고, 위로 지나가면 회수된다
     private static GameObject AddDataFragment(Stage stage, Vector2 localPosition, string label)
     {
-        GameObject fragmentObject = CreateBox(stage.world.root, "Data Fragment", localPosition, new Vector2(0.5f, 0.5f), new Color(0.4f, 0.85f, 1f), 0.5f);
-        BoxCollider2D fragmentCollider = fragmentObject.AddComponent<BoxCollider2D>();
+        GameObject fragmentObject = CreateDataDrive(stage.world.root, "Data Fragment", localPosition);
+        BoxCollider2D fragmentCollider = fragmentObject.GetComponent<BoxCollider2D>(); // SSD 모델이면 이미 있고, 상자로 대신했으면 없다
+        if (fragmentCollider == null) fragmentCollider = fragmentObject.AddComponent<BoxCollider2D>();
         fragmentCollider.isTrigger = true;
         fragmentObject.AddComponent<DataFragment>().label = label;
         stage.gameManager.fragmentsRequired++;
