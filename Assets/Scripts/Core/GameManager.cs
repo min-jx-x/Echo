@@ -15,6 +15,7 @@ public class GameManager : MonoBehaviour
     public string nextSceneName;    // 클리어 후 넘어갈 씬 이름 (비어 있으면 마지막 스테이지)
     public Text noticeText;         // 잠깐 떴다 사라지는 알림 문구
     public RoomTransition transition; // 클리어 후 다음 방으로 이어지는 연출 (있으면 Enter 없이 자동으로 넘어간다)
+    public FinalClear finalClear;     // 마지막 스테이지: 방 전체가 빛나고 위로 빠져나가는 클리어 연출
     public int requiredArrivals = 2;  // 출구에 도착해야 하는 플레이어 수 (세계가 하나면 1)
     public int fragmentsRequired = 0; // 이 스테이지에서 모아야 하는 데이터 조각 수
     public AudioClip pickupClip;      // 데이터 조각 회수 소리 (AI 효과음)
@@ -168,7 +169,7 @@ public class GameManager : MonoBehaviour
 
         if (value && fragmentsCollected < fragmentsRequired)
         {
-            ShowNotice("아직 찾지 못한 데이터가 있다");
+            ShowNotice("아직 찾지 못한 데이터가 있다  (" + fragmentsCollected + " / " + fragmentsRequired + ")");
         }
         CheckClear();
     }
@@ -178,7 +179,8 @@ public class GameManager : MonoBehaviour
     {
         fragmentsCollected++;
         Sfx.Play(pickupClip);
-        ShowNotice("[DATA] 복구됨  ·  " + label, new Color(0.45f, 1f, 0.6f));
+        string count = fragmentsRequired > 1 ? "  (" + fragmentsCollected + " / " + fragmentsRequired + ")" : "";
+        ShowNotice("[DATA] 복구됨  ·  " + label + count, new Color(0.45f, 1f, 0.6f));
 
         // 보상: 공짜 큰 파동이 방 전체를 2초 정도 비춘다
         EchoSystem echo = FindAnyObjectByType<EchoSystem>();
@@ -210,6 +212,13 @@ public class GameManager : MonoBehaviour
     {
         isCleared = true;
         Sfx.Play(clearClip);
+
+        // 마지막 스테이지: 특별한 클리어 연출
+        if (finalClear != null)
+        {
+            finalClear.Play();
+            return;
+        }
 
         // 방 연출이 있으면 문이 열리며 다음 방으로 이어진다
         if (transition != null)

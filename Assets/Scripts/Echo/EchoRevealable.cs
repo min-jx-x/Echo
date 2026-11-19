@@ -77,6 +77,18 @@ public class EchoRevealable : MonoBehaviour
         }
     }
 
+    // 멀리서 내려다볼 때(엔딩 조망) 선이 끊겨 보이지 않게 굵게 한다 (모델의 선 메시는 1픽셀이라 그대로)
+    public void SetWidthScale(float scale)
+    {
+        if (outlines == null) return;
+        for (int i = 0; i < outlines.Length; i++)
+        {
+            LineRenderer line = outlines[i] as LineRenderer;
+            if (line != null) line.widthMultiplier = lineWidth * scale;
+            if (grids != null && grids[i] != null) grids[i].widthMultiplier = lineWidth * 0.7f * scale;
+        }
+    }
+
     private LineRenderer CreateOutline(Transform part)
     {
         GameObject lineObject = new GameObject("Echo Outline");

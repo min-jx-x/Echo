@@ -25,6 +25,12 @@ public class GarbageCollector : MonoBehaviour
     public AudioClip warningClip;        // AI 로 만든 경고음
     public AudioClip deleteClip;         // 물건이 지워지는 소리
     public GameObject[] garbage = new GameObject[0];
+    public bool foreshadow = false;      // 복선 모드 (스테이지 4): 클리어 직후 한 번 지나가며 물건만 지운다. 플레이어 판정 없음
+    private bool foreshadowDone;
+    public SensorBridge triggerBridge;   // 복선 모드: 이 다리가 놓이면 시작 (없으면 클리어할 때)
+    public float foreshadowDelay = 1.5f; // 다리 연출이 끝나고 시작
+    private float foreshadowStart = -1f;
+    private float direction = 1f;        // +1 = 아래→위, -1 = 위→아래 (복선은 건너편에서 플레이어 쪽으로)
 
     private enum Phase { Waiting, Countdown, Scanning }
     private Phase phase = Phase.Waiting;
@@ -79,6 +85,28 @@ public class GarbageCollector : MonoBehaviour
     private void Update()
     {
         GameManager manager = GameManager.instance;
+        if (foreshadow)
+        {
+            if (manager == null || echo == null) return;
+            bool ready = triggerBridge != null ? triggerBridge.IsPlaced : manager.isCleared;
+            if (ready && foreshadowStart < 0f)
+            {
+                foreshadowStart = Time.time + foreshadowDelay;
+            }
+            if (phase != Phase.Scanning && !foreshadowDone && foreshadowStart >= 0f && Time.time >= foreshadowStart)
+            {
+                foreshadowDone = true;
+                phase = Phase.Scanning;
+                direction = -1f;
+                scanY = maxY;
+                playerChecked = true; // 판정하지 않는다
+                ShowLines(true);
+                manager.ShowNotice("[GC] 활성화 중...", scanColor);
+                if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.4f, 0.6f);
+            }
+            if (phase == Phase.Scanning) Scan();
+            return;
+        }
         if (echo == null || manager == null || manager.isCleared || manager.isGameOver)
         {
             SetWarning(false, 0f, "");
@@ -116,7 +144,7 @@ public class GarbageCollector : MonoBehaviour
 
     private void Scan()
     {
-        scanY += scanSpeed * Time.deltaTime;
+        scanY += direction * scanSpeed * Time.deltaTime;
         float playerY = player != null ? player.transform.position.y : 0f;
         float distance = playerY - scanY;
         float danger = Mathf.Clamp01(1f - distance / 3f);
@@ -151,7 +179,7 @@ public class GarbageCollector : MonoBehaviour
         for (int i = remainingGarbage.Count - 1; i >= 0; i--)
         {
             GameObject item = remainingGarbage[i];
-            if (item == null || item.transform.position.y > scanY)
+            if (item == null || (direction > 0f ? item.transform.position.y > scanY : item.transform.position.y < scanY))
             {
                 continue;
             }
@@ -180,7 +208,7 @@ public class GarbageCollector : MonoBehaviour
             }
         }
 
-        if (scanY >= maxY)
+        if (direction > 0f ? scanY >= maxY : scanY <= minY)
         {
             phase = Phase.Waiting;
             phaseTime = Time.time + scanInterval;

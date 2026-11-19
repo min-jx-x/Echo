@@ -44,7 +44,9 @@ public class EndingCutscene : MonoBehaviour
         cam.transform.position = inside;
         cam.fieldOfView = 30f;
         screenText.text = "[SYSTEM] Renderer restored.";
-        blackout.color = Color.black;
+        // 마지막 스테이지가 하얗게 번지며 끝났으므로, 하얀 화면에서 시작해 걷힌다
+        Color fadeFrom = Color.white;
+        blackout.color = fadeFrom;
 
         float pull = 2.8f;
         for (float t = 0f; t < pull; t += Time.deltaTime)
@@ -54,7 +56,7 @@ public class EndingCutscene : MonoBehaviour
             cam.transform.position = Vector3.Lerp(inside, seatPosition, ease);
             cam.transform.rotation = look;
             cam.fieldOfView = Mathf.Lerp(30f, 60f, ease);
-            blackout.color = new Color(0f, 0f, 0f, 1f - Mathf.InverseLerp(0f, 0.5f, k));
+            blackout.color = new Color(fadeFrom.r, fadeFrom.g, fadeFrom.b, 1f - Mathf.InverseLerp(0f, 0.5f, k));
             if (GlitchOverlay.instance != null) GlitchOverlay.instance.dangerLevel = 1f - k;
             yield return null;
         }

@@ -285,10 +285,9 @@ public static class StageBuilder
         stage.tip = "반사판에 다가가면 소리가 꺾일 길이 주황 빛으로 보인다. 길이 유리장 창에 닿으면 골짜기 끝에서 손뼉!";
         World world = stage.world;
 
-        // 골짜기: B(방을 가로로 끊음) + A(창 아래) + C(손뼉 자리까지)
+        // 골짜기: B(방을 가로로 끊음) + A(창 아래)
         AddPit(world, new Vector2(-0.675f, 1.6f), new Vector2(7.65f, 1.2f));   // B: x -4.5 ~ 3.15, y 1.0 ~ 2.2
         AddPit(world, new Vector2(3.75f, 1.75f), new Vector2(1.2f, 1.5f));     // A: x 3.15 ~ 4.35, y 1.0 ~ 2.5
-        AddPit(world, new Vector2(0.6f, -0.1f), new Vector2(1.2f, 2.2f));      // C: x 0.0 ~ 1.2, y -1.2 ~ 1.0
         AddWall(world, "Pillar", new Vector2(3.825f, 0.7f), new Vector2(1.35f, 0.6f)); // A 아래를 막는다
 
         // 유리장: 낮은 유리벽(높이 0.6)이라 안의 마이크가 보이지만, 사람도 소리도 통과하지 못한다. 아래쪽 창(폭 0.6)만 열려 있다
@@ -317,7 +316,7 @@ public static class StageBuilder
         sensor.bridges = new[] { bridge };
 
         // 반사판 (정답은 둘 다 45도)
-        AddReflector(world, new Vector2(0.6f, 1.6f), 0f).previewIncoming = Vector2.up;       // R2: C 를 따라 북쪽으로 들어온다
+        AddReflector(world, new Vector2(0.6f, 1.6f), 0f).previewIncoming = Vector2.up;       // R2: 남쪽에서 손뼉
         AddReflector(world, new Vector2(3.75f, 1.6f), 135f).previewIncoming = Vector2.right; // R1: B 를 따라 동쪽으로 들어온다
 
         // 장식: 벽에 붙은 부서진 서버실
@@ -371,31 +370,33 @@ public static class StageBuilder
         return reflector;
     }
 
-    // 스테이지 4: 반사판 + 주파수 융합 "세 개의 신호"
+    // 스테이지 4: 반사판 + 주파수 "세 개의 신호"
     //
     //   y  5.5 ┌──────────────────────────────────┐
-    //          │[주황]          [출구]  [파랑] [흰색]│  센서 3개 (색 = 필요한 주파수)
-    //   y  4.4 │┄보라┄                  ┊유리┊      │  주황: 보라 칸막이 뒤 / 파랑: 유리 뒤 / 흰색: 열려 있음
-    //   y  3.6 ├──────────[다리]─────────────────────┤
-    //          │▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│  방을 가로지르는 큰 골짜기 (센서 3개가 모두 울려야 다리가 놓인다)
+    //          │   [주황]       [출구]  [파랑] [흰색]│  센서 3개 + 빛기둥 (색 = 필요한 주파수)
+    //   y  4.4 │   ┄보라┄               ┊유리┊      │  주황: 보라 칸막이 뒤 / 파랑: 유리 뒤 / 흰색: 열려 있음
+    //   y  3.6 ├──────────[다리 자리]────────────────┤
+    //          │▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│  큰 골짜기: 이 방의 손뼉은 짧아서(약 4.8) 건너편까지 안 닿는다
     //   y -2.3 ├──────────────────────────────────┤
-    //          │                       [R2]       │  반사판 2개
-    //          │┊유리┊데이터  [시작]          [R1] │  데이터는 유리장 안: 고음 손뼉으로 깨는 법을 먼저 배운다
+    //          │   [Ro]               [Rb]         │  센서마다 바로 아래(남쪽)에 반사판 하나
+    //          │┊유리┊데이터  [시작]          [Rw] │
     //   y -5.5 └──────────────────────────────────┘
     //
-    //  생각할 점: 고음 손뼉은 6.3 만큼만 퍼져서 골짜기 건너편까지 못 간다.
-    //   하지만 반사판으로 꺾인 줄기는 원래 높낮이 그대로 끝까지 간다.
-    //   - 흰색(고음) 센서: 고음 줄기를 반사판으로 보내야 한다
-    //   - 파랑(중음) 센서: 먼저 고음 줄기로 유리를 깨고, 그다음 중음으로 맞힌다
-    //   - 주황(저음) 센서: 보라 칸막이는 저음만 통과한다 (중음/고음은 막힌다)
+    //  규칙 하나: 반사판이 꺾은 줄기는 골짜기를 건너고, 내 소리의 색(주파수)을 그대로 싣는다
+    //   - 주황: 저음 줄기 (보라 칸막이는 저음만 통과)
+    //   - 파랑: 고음 줄기로 유리를 깨고 → 중음 줄기
+    //   - 흰색: 고음 줄기
     private static void BuildFrequency()
     {
         Stage stage = BeginStage("센서 3개를 울려 다리를 놓아라");
         stage.guideText.text = "E 반사판  ·  1·2·3 주파수";
-        AddMonologue(stage, "높은 소리는 멀리 가지 못한다.\n하지만 꺾인 소리는, 높이를 지닌 채 끝까지 간다.", false);
-        stage.tip = "고음 손뼉은 짧게 퍼진다. 반사판으로 꺾인 줄기는 주파수 그대로 끝까지 간다";
+        AddMonologue(stage, "손뼉은 골짜기를 건너지 못한다.\n반사판이 꺾은 소리는, 내 소리의 색 그대로 건너간다.", false);
         World world = stage.world;
-        stage.echo.freezeCharges = 0; // 이 방에서는 소리 굳히기로 골짜기를 건널 수 없다
+
+        // 이 방의 손뼉은 짧다: 골짜기 건너편까지 직접 닿지 않는다 (반사판 줄기만 건너간다)
+        stage.echo.lifetime = 0.8f;      // 중음 6 x 0.8 = 4.8
+        stage.echo.lowLifetime = 1.2f;   // 저음 4 x 1.2 = 4.8
+        stage.echo.highLifetime = 0.5f;  // 고음 9 x 0.5 = 4.5
 
         stage.echo.allowFrequency = true;
         stage.echo.frequencyText = CreateText(stage.canvas, "Frequency Text", "", 30,
@@ -421,7 +422,7 @@ public static class StageBuilder
         }
         stage.echo.frequencyFrame = frame;
 
-        Color thinTint = new Color(0.62f, 0.45f, 0.85f);   // 보라: 저음만 통과하는 얇은 칸막이
+        Color thinTint = new Color(0.62f, 0.45f, 0.85f);   // 보라: 저음만 통과하는 칸막이 (구멍 뚫린 그릴)
         Color glassTint = new Color(0.75f, 0.95f, 1f);     // 유리
         Color stoneTint = WallTint;
 
@@ -429,23 +430,17 @@ public static class StageBuilder
         AddPit(world, new Vector2(0f, 0.65f), new Vector2(9f, 5.9f));
 
         // ---------- 북쪽: 센서 3개 (모두 남쪽을 본다) ----------
-        // 주황(저음): 보라 칸막이 뒤
-        AddThinWall(world, "Thin Wall", new Vector2(-3.6f, 4.4f), new Vector2(1.2f, 0.15f), thinTint);            // x -4.2 ~ -3.0
-        AddLowWall(world, "Orange Case West", new Vector2(-4.275f, 4.95f), new Vector2(0.15f, 1.1f), stoneTint);
-        AddLowWall(world, "Orange Case East", new Vector2(-2.925f, 4.95f), new Vector2(0.15f, 1.1f), stoneTint);
-        SoundSensor orange = AddFrequencySensor(stage, new Vector2(-3.6f, 5.0f), SoundFrequency.Low, null, "주황 센서 작동", 180f);
-        orange.objectiveKey = "orange";
+        AddThinWall(world, "Thin Wall", new Vector2(-3.0f, 4.4f), new Vector2(1.2f, 0.15f), thinTint);            // x -3.6 ~ -2.4
+        AddLowWall(world, "Orange Case West", new Vector2(-3.675f, 4.95f), new Vector2(0.15f, 1.1f), stoneTint);
+        AddLowWall(world, "Orange Case East", new Vector2(-2.325f, 4.95f), new Vector2(0.15f, 1.1f), stoneTint);
+        SoundSensor orange = AddFrequencySensor(stage, new Vector2(-3.0f, 5.0f), SoundFrequency.Low, null, "주황 센서 작동", 180f);
 
-        // 파랑(중음): 유리 뒤
-        AddGlassWall(stage, "Blue Case Glass", new Vector2(2.0f, 4.4f), new Vector2(1.2f, 0.15f), glassTint).objectiveKey = "glass_blue"; // x 1.4 ~ 2.6
+        AddGlassWall(stage, "Blue Case Glass", new Vector2(2.0f, 4.4f), new Vector2(1.2f, 0.15f), glassTint);     // x 1.4 ~ 2.6
         AddLowWall(world, "Blue Case West", new Vector2(1.325f, 4.95f), new Vector2(0.15f, 1.1f), stoneTint);
         AddLowWall(world, "Blue Case East", new Vector2(2.675f, 4.95f), new Vector2(0.15f, 1.1f), stoneTint);
         SoundSensor blue = AddFrequencySensor(stage, new Vector2(2.0f, 5.0f), SoundFrequency.Mid, null, "파랑 센서 작동", 180f);
-        blue.objectiveKey = "blue";
 
-        // 흰색(고음): 열려 있지만 멀다
         SoundSensor white = AddFrequencySensor(stage, new Vector2(3.9f, 5.0f), SoundFrequency.High, null, "흰색 센서 작동", 180f);
-        white.objectiveKey = "white";
 
         // 소리 다리: 센서 3개의 신호가 모두 모여야 놓인다 (x -2.1 ~ -0.9)
         GameObject bridgeObject = CreateBox(world.root, "Sound Bridge", new Vector2(-1.5f, 0.65f), new Vector2(1.2f, 6.1f), new Color(0.4f, 0.9f, 1f), 0.08f);
@@ -453,30 +448,51 @@ public static class StageBuilder
         SensorBridge bridge = bridgeObject.AddComponent<SensorBridge>();
         bridge.echo = stage.echo;
         bridge.requiredSignals = 3;
-        orange.bridges = new[] { bridge };
-        blue.bridges = new[] { bridge };
-        white.bridges = new[] { bridge };
+        bridge.ghostSize = new Vector2(1.2f, 6.1f); // 다리가 놓일 자리를 희미하게 보여 준다
+        foreach (SoundSensor target in new[] { orange, blue, white })
+        {
+            target.pillar = true;       // 골짜기 건너편에서도 보이는 빛기둥
+            target.caseRadius = 1.0f;   // 앞을 막은 보라 칸막이 / 유리도 원래 색으로 보인다
+            target.beaconInterval = 2f;
+            target.bridges = new[] { bridge };
+        }
 
-        // ---------- 남쪽: 반사판 2개 (정답: 서쪽에서 손뼉 → 45도면 북쪽으로 꺾인다) ----------
-        AddReflector(world, new Vector2(2.0f, -2.9f), 90f).previewIncoming = Vector2.right;  // R2 → 파랑 유리장
-        AddReflector(world, new Vector2(3.9f, -3.9f), 135f).previewIncoming = Vector2.right; // R1 → 흰색 센서
+        // ---------- 남쪽: 센서마다 바로 아래에 반사판 (꺾인 줄기가 곧장 북쪽 센서로 간다) ----------
+        AddReflector(world, new Vector2(-3.0f, -3.0f), 45f).previewIncoming = Vector2.left;  // 주황용: 동쪽에서 손뼉 (정답 135도)
+        AddReflector(world, new Vector2(2.0f, -3.0f), 90f).previewIncoming = Vector2.right;  // 파랑용: 서쪽에서 손뼉 (정답 45도)
+        AddReflector(world, new Vector2(3.9f, -4.3f), 0f).previewIncoming = Vector2.right;   // 흰색용: 서쪽에서 손뼉 (정답 45도)
 
-        // ---------- 데이터: 시작 옆 유리장 (고음 손뼉으로 유리를 깨는 법을 먼저 배운다) ----------
+        // ---------- 데이터: 시작 옆 유리장 (가까우면 고음 손뼉이 닿는다 → 고음은 유리를 깬다) ----------
         AddLowWall(world, "Data Case North", new Vector2(-3.8f, -3.9f), new Vector2(1.4f, 0.15f), stoneTint);     // x -4.5 ~ -3.1
         AddGlassWall(stage, "Data Case Glass", new Vector2(-3.1f, -4.7f), new Vector2(0.15f, 1.6f), glassTint).objectiveKey = "glass_data"; // y -5.5 ~ -3.9
         AddDataFragment(stage, new Vector2(-3.8f, -4.7f), "학번: 2022");
 
-        AddObjectives(stage, new[] { "glass_data", "data", "orange", "glass_blue", "blue", "white", "bridge" }, new[] {
+        AddObjectives(stage, new[] { "glass_data", "data", "aim", "signal1", "signal2", "signal3", "bridge" }, new[] {
             "유리를 깨는 소리는 어떤 소리일까",
             "데이터를 주워라",
-            "보라 벽을 지나갈 수 있는 소리가 하나 있다",
-            "파랑 센서 앞에도 유리. 그런데 높은 소리는 멀리 못 간다. 꺾인 소리는?",
-            "센서 색 = 소리 색",
-            "흰 센서도 멀다. 반사판은 소리의 높이를 바꾸지 않는다",
+            "손뼉은 골짜기를 못 건넌다. 센서 아래 반사판을 E로 돌려 줄기가 센서에 닿게",
+            "줄기는 내 소리 색 그대로 간다. 센서 색에 맞춰 1·2·3을 고르고 반사판에 손뼉",
+            "보라 벽은 한 가지 소리만 지나간다. 유리는 먼저 깨야 한다",
+            "센서 하나 남았다",
             "다리를 건너라" });
 
-        // 장식 (벽에 붙여서)
-        AddProp(world, "server_rack", new Vector2(4.05f, -5.05f), 1.6f, 0f);
+        // 장식
+        AddProp(world, "server_rack", new Vector2(2.2f, -5.05f), 1.6f, 0f);
+
+        // 복선: 다리가 놓이고 잠시 뒤, 빨간 GC 스캔선이 건너편(북쪽)에서 플레이어 쪽으로 한 번 지나가며 버려진 의자를 지운다 (판정 없음)
+        GameObject foreshadowObject = new GameObject("GC Foreshadow");
+        GarbageCollector foreshadow = foreshadowObject.AddComponent<GarbageCollector>();
+        foreshadow.echo = stage.echo;
+        foreshadow.foreshadow = true;
+        foreshadow.scanSpeed = 3.5f;
+        foreshadow.triggerBridge = bridge;
+        foreshadow.deleteClip = LoadClip("crash");
+        GameObject oldChair = AddProp(world, "chair", new Vector2(0.3f, 4.0f), 0.55f, 200f); // 다리 끝 근처: 남쪽에서 잘 보이는 자리
+        if (oldChair != null)
+        {
+            oldChair.name = "버려진 의자";
+            foreshadow.garbage = new[] { oldChair };
+        }
 
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
@@ -506,17 +522,56 @@ public static class StageBuilder
     }
 
     // 얇은 칸막이 (보라, 낮음): 사람과 중음·고음은 막고 저음만 통과
+    // 모양: 세로 살 9개 + 위아래 틀 → 소리가 빠져나갈 틈이 보이는 "그릴"
     private static void AddThinWall(World world, string name, Vector2 position, Vector2 size, Color color)
     {
         GameObject wall = CreateBox(world.root, name, position, size, color, 0.6f);
+        Object.DestroyImmediate(wall.transform.Find("Visual").gameObject);
+        bool alongX = size.x >= size.y;
+        float length = alongX ? size.x : size.y;
+        int slats = 9;
+        for (int i = 0; i < slats; i++)
+        {
+            float t = -0.5f + (i + 0.5f) / slats;
+            float w = 0.04f / length; // 살 두께 0.04
+            AddUnitCube(wall.transform, "Visual Slat", alongX ? new Vector3(t, 0f, -0.3f) : new Vector3(0f, t, -0.3f),
+                alongX ? new Vector3(w, 0.6f, 0.6f) : new Vector3(0.6f, w, 0.6f));
+        }
+        AddUnitCube(wall.transform, "Visual Rail Top", new Vector3(0f, 0f, -0.58f), new Vector3(1f, 1f, 0.04f));
+        AddUnitCube(wall.transform, "Visual Rail Bottom", new Vector3(0f, 0f, -0.02f), new Vector3(1f, 1f, 0.04f));
         wall.AddComponent<BoxCollider2D>();
         wall.AddComponent<SoundPermeable>();
+    }
+
+    // 부모(크기만큼 늘어난 상자) 안에 단위 정육면체 조각 하나 (충돌 없음)
+    private static void AddUnitCube(Transform parent, string name, Vector3 localPosition, Vector3 localScale)
+    {
+        GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        cube.name = name;
+        Object.DestroyImmediate(cube.GetComponent<Collider>());
+        cube.transform.SetParent(parent, false);
+        cube.transform.localPosition = localPosition;
+        cube.transform.localScale = localScale;
+        cube.GetComponent<MeshRenderer>().sharedMaterial = litMaterial;
     }
 
     // 유리벽 (낮음): 고음 손뼉에 깨진다
     private static GlassPanel AddGlassWall(Stage stage, string name, Vector2 position, Vector2 size, Color color)
     {
         GameObject glass = CreateBox(stage.world.root, name, position, size, color, 0.6f);
+        // 유리판은 조금 얇게, 둘레에 창틀 (깨지면 판만 사라지고 틀은 남는다)
+        bool alongX = size.x >= size.y;
+        float length = alongX ? size.x : size.y;
+        Transform pane = glass.transform.Find("Visual");
+        pane.localScale = alongX ? new Vector3(1f, 0.4f, 0.52f) : new Vector3(0.4f, 1f, 0.52f);
+        pane.localPosition = new Vector3(0f, 0f, -0.3f);
+        float post = 0.06f / length;
+        AddUnitCube(glass.transform, "Frame Post A", alongX ? new Vector3(-0.5f + post / 2f, 0f, -0.3f) : new Vector3(0f, -0.5f + post / 2f, -0.3f),
+            alongX ? new Vector3(post, 1f, 0.6f) : new Vector3(1f, post, 0.6f));
+        AddUnitCube(glass.transform, "Frame Post B", alongX ? new Vector3(0.5f - post / 2f, 0f, -0.3f) : new Vector3(0f, 0.5f - post / 2f, -0.3f),
+            alongX ? new Vector3(post, 1f, 0.6f) : new Vector3(1f, post, 0.6f));
+        AddUnitCube(glass.transform, "Frame Top", new Vector3(0f, 0f, -0.58f), new Vector3(1f, 1f, 0.04f));
+        AddUnitCube(glass.transform, "Frame Bottom", new Vector3(0f, 0f, -0.02f), new Vector3(1f, 1f, 0.04f));
         glass.AddComponent<BoxCollider2D>();
         GlassPanel panel = glass.AddComponent<GlassPanel>();
         panel.echo = stage.echo;
@@ -572,7 +627,7 @@ public static class StageBuilder
         AddCore(stage, new Vector2(3.8f, -4.6f), "학번 조각 · 4", hum, 0.9f);
         AddCore(stage, new Vector2(-3.8f, -1f), "학번 조각 · 0", hum, 1.0f);
         AddCore(stage, new Vector2(3.7f, 2.4f), "학번 조각 · 5", hum, 1.1f);
-        AddCore(stage, new Vector2(-3.7f, 4.6f), "학번 조각 · 8", hum, 1.2f);
+        AddCore(stage, new Vector2(2.3f, 5.0f), "학번 조각 · 8", hum, 1.2f); // 위 구역: 오른쪽 틈으로 들어와 출구로 가는 길 위쪽 벽 앞
 
         // 가짜 코어 2개: 겉모습은 같고 소리만 갈라진다 (진짜 코어와 같은 구역의 반대쪽 구석)
         AudioClip corruptHum = LoadClip("core_corrupt");
@@ -584,8 +639,8 @@ public static class StageBuilder
         AddProp(world, "server_rack", new Vector2(2.2f, -5.05f), 1.6f, 0f);
         AddProp(world, "server_rack", new Vector2(3f, -0.12f), 1.6f, 180f);
         AddProp(world, "server_rack", new Vector2(2.5f, 1.15f), 1.6f, 0f);
-        AddProp(world, "server_rack", new Vector2(2.7f, 5.05f), 1.6f, 180f);
-        AddProp(world, "server_rack", new Vector2(3.55f, 5.05f), 1.6f, 180f);
+        AddProp(world, "server_rack", new Vector2(-2.7f, 5.05f), 1.6f, 180f);
+        AddProp(world, "server_rack", new Vector2(-3.55f, 5.05f), 1.6f, 180f);
 
         AddExit(world, new Vector2(0f, 4.6f));
         AddPlayer(stage, new Vector2(0f, -4.5f));
@@ -930,6 +985,9 @@ public static class StageBuilder
 
         stage.glitch.cameras = new[] { world.camera };
 
+        // 소리 굳히기(우클릭)는 스테이지 2 에서만 쓸 수 있다 (다른 스테이지의 구덩이를 건너뛰는 편법 방지)
+        stage.echo.allowFreeze = stageNumber == 2;
+
         // 화면 아래: 짧은 조작 한 줄 (기본 + 이 스테이지에서 새로 쓰는 것)
         string extra = stage.guideText.text;
         stage.guideText.text = "WASD 이동  ·  클릭 손뼉  ·  Space 점프" + (string.IsNullOrEmpty(extra) ? "" : "  ·  " + extra) + "  ·  Tab 힌트  ·  Esc 종료";
@@ -973,16 +1031,135 @@ public static class StageBuilder
         }
 
         bool hasNext = stageNumber + 1 < StageBuilders.Length;
-        stage.gameManager.nextSceneName = hasNext ? SceneName(stageNumber + 1) : EndingSceneName;
+        stage.gameManager.nextSceneName = hasNext ? SceneName(stageNumber + 1) : EndingLabSceneName; // 마지막 → 바로 실습실 엔딩
+
+        // 마지막 스테이지: 방 전체가 빛나고 시점이 위로 빠져나가는 클리어 연출 (인트로의 반대)
+        if (!hasNext)
+        {
+            FinalClear final = stage.gameManager.gameObject.AddComponent<FinalClear>();
+            final.echo = stage.echo;
+            final.cam = world.camera;
+            final.roomCenter = world.root.position;
+            Transform ceilingObject = world.root.Find("Ceiling");
+            final.ceiling = ceilingObject != null ? ceilingObject.gameObject : null;
+            final.successClip = LoadClip("build_success");
+            final.nextScene = EndingLabSceneName;
+            final.subtitle = CreateText(stage.canvas, "Final Subtitle", "", 34,
+                new Vector2(0.5f, 0f), new Vector2(0f, 140f), new Vector2(1400f, 60f), new Color(0.95f, 0.97f, 1f));
+            GameObject whiteObject = new GameObject("Whiteout");
+            whiteObject.transform.SetParent(stage.canvas, false);
+            final.whiteout = whiteObject.AddComponent<Image>();
+            final.whiteout.color = new Color(1f, 1f, 1f, 0f);
+            final.whiteout.raycastTarget = false;
+            RectTransform whiteRect = final.whiteout.rectTransform;
+            whiteRect.anchorMin = Vector2.zero;
+            whiteRect.anchorMax = Vector2.one;
+            whiteRect.offsetMin = whiteRect.offsetMax = Vector2.zero;
+            stage.gameManager.finalClear = final;
+
+        }
 
         Directory.CreateDirectory(SceneFolder);
         string path = SceneFolder + SceneName(stageNumber) + ".unity";
         EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), path);
         AddRoomTransition(stage, hasNext ? SceneFolder + SceneName(stageNumber + 1) + ".unity" : null);
+        // 마지막 스테이지: 지나온 방들을 복사해 숨겨 둔다 (씬을 한 번 저장한 뒤라야 다른 씬을 함께 열 수 있다)
+        if (!hasNext && stage.gameManager.finalClear != null)
+        {
+            FinalClear final = stage.gameManager.finalClear;
+            // 지금까지의 방들(스테이지 0 ~ 마지막 전)을 복사해 이 씬에 숨겨 둔다: 클리어하면 한꺼번에 내려다본다
+            //  배치: 2줄 x 3칸. 앞줄(남쪽) = 0, 1, 2 / 뒷줄(북쪽) = 3, 4, 5(지금 방). 지금 방은 원점 (오른쪽 뒤)
+            GameObject finale = new GameObject("Finale Rooms");
+            List<GameObject> rooms = new List<GameObject>();
+            List<Vector3> centers = new List<Vector3>();
+            for (int i = 0; i < stageNumber; i++)
+            {
+                Vector3 offset = FinaleOffset(i);
+                GameObject copy = CopyStageWorld(SceneFolder + SceneName(i) + ".unity", finale.transform, offset);
+                if (copy == null) continue;
+                copy.SetActive(false);
+                rooms.Add(copy);
+                centers.Add(offset);
+            }
+            final.pastRooms = rooms.ToArray();
+            final.roomCenters = centers.ToArray();
+            final.overviewCenter = (FinaleOffset(0) + FinaleOffset(stageNumber)) * 0.5f;
+            final.overviewMin = new Vector2(FinaleOffset(0).x - 5f, FinaleOffset(0).y - 6f);
+            final.overviewMax = new Vector2(FinaleOffset(stageNumber).x + 5f, FinaleOffset(stageNumber).y + 6f);
+        }
         EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), path);
         RegisterBuildScenes();
 
         Debug.Log(SceneName(stageNumber) + " 씬 생성 완료: " + path);
+    }
+
+    // 엔딩 조망에서 스테이지 i 방의 위치 (마지막 방 = 원점)
+    private static Vector3 FinaleOffset(int index)
+    {
+        int column = index % 3;
+        int row = index / 3;            // 0 = 앞줄(남쪽), 1 = 뒷줄
+        return new Vector3((column - 2) * 10.5f, (row - 1) * 12.5f, 0f); // 방(약 10 x 12) 사이 틈을 좁게
+    }
+
+    // 다른 스테이지 씬의 "World" 를 복사해 온다. 모양(메시, 색, 윤곽선)만 남기고 동작하는 것(기믹, 소리, 충돌, 플레이어)은 모두 뺀다
+    private static GameObject CopyStageWorld(string scenePath, Transform parent, Vector3 offset)
+    {
+        if (!File.Exists(scenePath))
+        {
+            return null;
+        }
+        UnityEngine.SceneManagement.Scene current = EditorSceneManager.GetActiveScene();
+        UnityEngine.SceneManagement.Scene other = EditorSceneManager.OpenScene(scenePath, OpenSceneMode.Additive);
+        GameObject copy = null;
+        foreach (GameObject root in other.GetRootGameObjects())
+        {
+            if (root.name == "World")
+            {
+                copy = Object.Instantiate(root);
+                break;
+            }
+        }
+        EditorSceneManager.CloseScene(other, true);
+        EditorSceneManager.SetActiveScene(current);
+        if (copy == null)
+        {
+            return null;
+        }
+        UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(copy, current);
+        copy.name = "Past " + Path.GetFileNameWithoutExtension(scenePath);
+        copy.transform.SetParent(parent, false);
+        copy.transform.position = offset;
+
+        // 플레이어(카메라 포함)와 천장은 뺀다 (위에서 내려다보므로)
+        foreach (PlayerController playerController in copy.GetComponentsInChildren<PlayerController>(true))
+        {
+            Object.DestroyImmediate(playerController.gameObject);
+        }
+        Transform ceilingCopy = copy.transform.Find("Ceiling");
+        if (ceilingCopy != null) Object.DestroyImmediate(ceilingCopy.gameObject);
+
+        // 모양만 남긴다: Transform, MeshFilter, MeshRenderer, Tint, EchoRevealable 외에는 지운다 (의존 순서 때문에 여러 번)
+        for (int pass = 0; pass < 6; pass++)
+        {
+            bool removed = false;
+            foreach (Component component in copy.GetComponentsInChildren<Component>(true))
+            {
+                if (component == null || component is Transform || component is MeshFilter || component is MeshRenderer
+                    || component is Tint || component is EchoRevealable)
+                {
+                    continue;
+                }
+                Object.DestroyImmediate(component);
+                removed = true;
+            }
+            if (!removed) break;
+        }
+        // 놓이기 전에 꺼져 있던 것(다리 등)도 "완성된 모습"으로 켠다
+        foreach (MeshRenderer meshRenderer in copy.GetComponentsInChildren<MeshRenderer>(true))
+        {
+            meshRenderer.enabled = true;
+        }
+        return copy;
     }
 
     // 클리어 후 다음 방으로 이어지는 연출 (출구 문이 열리고 걸어서 다음 방으로)
@@ -1146,6 +1323,25 @@ public static class StageBuilder
         fragmentObject.AddComponent<DataFragment>().label = label;
         stage.gameManager.fragmentsRequired++;
         return fragmentObject;
+    }
+
+    // UI 이미지 (png) 를 Sprite 로 불러온다. 처음이면 가져오기 설정을 Sprite 로 바꾼다
+    private static Sprite LoadSprite(string path)
+    {
+        AssetDatabase.ImportAsset(path);
+        TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+        if (importer == null)
+        {
+            return null;
+        }
+        if (importer.textureType != TextureImporterType.Sprite)
+        {
+            importer.textureType = TextureImporterType.Sprite;
+            importer.alphaIsTransparency = true;
+            importer.mipmapEnabled = false;
+            importer.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAssetAtPath<Sprite>(path);
     }
 
     // Assets/Audio 에 있는 소리 파일 (AI 로 만든 효과음). 없으면 null → 코드가 임시 소리를 쓰거나 소리 없이 동작

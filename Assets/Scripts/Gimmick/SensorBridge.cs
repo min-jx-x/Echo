@@ -7,6 +7,9 @@ public class SensorBridge : MonoBehaviour, IFloorSupport
     public EchoSystem echo;
     public Color color = new Color(0.4f, 0.9f, 1f);
     public int requiredSignals = 1; // 센서 몇 개가 신호를 보내야 놓이는지 (스테이지 4 는 3개)
+    public Vector2 ghostSize = Vector2.zero; // > 0 이면 놓이기 전에 놓일 자리를 희미한 윤곽으로 보여 준다
+    private LineRenderer ghost;
+    private MaterialPropertyBlock ghostBlock;
 
     private int signals;
 
@@ -27,6 +30,28 @@ public class SensorBridge : MonoBehaviour, IFloorSupport
     }
 
     // 센서 하나가 신호를 보낸다. 다 모이면 다리가 놓인다
+    private void Start()
+    {
+        if (ghostSize.x <= 0f || echo == null || echo.beamMaterial == null)
+        {
+            return;
+        }
+        GameObject ghostObject = new GameObject("Bridge Ghost");
+        ghostObject.transform.SetParent(transform, false);
+        ghost = ghostObject.AddComponent<LineRenderer>();
+        ghost.sharedMaterial = echo.beamMaterial;
+        ghost.useWorldSpace = true;
+        ghost.loop = true;
+        ghost.widthMultiplier = 0.025f;
+        ghost.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        Vector3 c = transform.position;
+        float hx = ghostSize.x * 0.5f, hy = ghostSize.y * 0.5f;
+        ghost.positionCount = 4;
+        ghost.SetPositions(new[] { new Vector3(c.x - hx, c.y - hy, -0.03f), new Vector3(c.x + hx, c.y - hy, -0.03f),
+                                   new Vector3(c.x + hx, c.y + hy, -0.03f), new Vector3(c.x - hx, c.y + hy, -0.03f) });
+        ghostBlock = new MaterialPropertyBlock();
+    }
+
     public void Place()
     {
         if (placed)
@@ -34,11 +59,13 @@ public class SensorBridge : MonoBehaviour, IFloorSupport
             return;
         }
         signals++;
+        ObjectiveList.Complete("signal" + signals); // 힌트 목록: 신호 1개, 2개, 3개
         if (signals < requiredSignals)
         {
             return;
         }
         placed = true;
+        if (ghost != null) ghost.enabled = false;
         FirstPersonCamera.Shake(1.2f, 0.4f);
         ObjectiveList.Complete("bridge");
         foreach (Renderer part in parts)
@@ -60,6 +87,14 @@ public class SensorBridge : MonoBehaviour, IFloorSupport
 
     private void Update()
     {
+        if (ghost != null && ghost.enabled)
+        {
+            // 신호가 모일수록 윤곽이 진해진다 (0/3 → 3/3)
+            Color g = color;
+            g.a = (0.12f + 0.18f * signals / Mathf.Max(1, requiredSignals)) * (0.7f + 0.3f * Mathf.Sin(Time.time * 2f));
+            ghostBlock.SetColor("_BaseColor", g);
+            ghost.SetPropertyBlock(ghostBlock);
+        }
         // 놓인 뒤에는 2초마다 희미하게 깜빡여서 어둠 속에서도 다리 위치를 알 수 있다
         if (placed && Mathf.Repeat(Time.time, 2f) < Time.deltaTime)
         {

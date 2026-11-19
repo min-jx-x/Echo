@@ -24,6 +24,10 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
     // 위치 알림: 작동 전에는 일정 간격으로 스스로 희미하게 깜빡이고 낮게 삑 울린다 (처음 보는 사람이 센서를 찾을 수 있게)
     public float beaconInterval = 2.5f;
     public AudioClip beaconClip;
+    public bool pillar = false;          // 멀리서도 보이는 세로 빛기둥 (스테이지 4: 골짜기 건너편 표적)
+    public float caseRadius = 0f;        // > 0 이면 깜빡일 때 주변(유리장, 칸막이)도 원래 색으로 보인다
+    private LineRenderer pillarLine;
+    private MaterialPropertyBlock pillarBlock;
     private float nextBeaconTime;
     private EchoRevealable revealable;
 
@@ -43,6 +47,35 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
     private void Start()
     {
         revealable = GetComponent<EchoRevealable>(); // 빌더가 마지막에 붙이므로 Awake 가 아니라 Start 에서 찾는다
+        if (pillar && echo != null && echo.beamMaterial != null)
+        {
+            GameObject pillarObject = new GameObject("Sensor Pillar");
+            pillarObject.transform.SetParent(transform, false);
+            pillarLine = pillarObject.AddComponent<LineRenderer>();
+            pillarLine.sharedMaterial = echo.beamMaterial;
+            pillarLine.useWorldSpace = true;
+            pillarLine.positionCount = 2;
+            Vector3 p = transform.position;
+            pillarLine.SetPosition(0, new Vector3(p.x, p.y, 0f));
+            pillarLine.SetPosition(1, new Vector3(p.x, p.y, -2.2f)); // 바닥 → 천장
+            pillarLine.widthMultiplier = 0.06f;
+            pillarLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            pillarLine.receiveShadows = false;
+            pillarBlock = new MaterialPropertyBlock();
+        }
+    }
+
+    private void UpdatePillar()
+    {
+        if (pillarLine == null)
+        {
+            return;
+        }
+        // 작동 전: 센서 색으로 숨 쉬듯 / 작동 후: 초록으로 고정
+        Color c = activated ? activeColor : idleColor;
+        c.a = activated ? 0.6f : 0.25f + 0.25f * Mathf.Sin(Time.time * 2.5f);
+        pillarBlock.SetColor("_BaseColor", c);
+        pillarLine.SetPropertyBlock(pillarBlock);
     }
 
     private void Beacon()
@@ -52,9 +85,13 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
             return;
         }
         nextBeaconTime = Time.time + beaconInterval;
+        if (caseRadius > 0f && echo != null)
+        {
+            echo.Flash(transform.position, caseRadius, idleColor, 1.6f, 0.6f, true); // 센서를 감싼 유리장/칸막이까지
+        }
         if (revealable != null)
         {
-            revealable.Reveal(transform.position, idleColor, 1f, 1.2f, 0.45f); // 희미하게 (세기 45%)
+            revealable.Reveal(transform.position, idleColor, 1f, 1.2f, caseRadius > 0f ? 0.8f : 0.45f);
         }
         if (beaconClip != null)
         {
@@ -118,6 +155,7 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
 
     private void Update()
     {
+        UpdatePillar();
         Beacon();
         if (!activated || holdTime <= 0f || Time.time < closeTime)
         {

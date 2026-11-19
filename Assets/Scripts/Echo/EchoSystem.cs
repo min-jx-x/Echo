@@ -65,6 +65,7 @@ public class EchoSystem : MonoBehaviour
 
     // 굳히기 횟수 제한 (-1 이면 무제한). 떨어지면 다시 채워진다
     public int freezeCharges = -1;
+    public bool allowFreeze = false;       // 소리 굳히기를 쓸 수 있는 스테이지인지 (빌더가 스테이지 2 에서만 켠다)
     private int freezeLeft;
 
     // 소리 파일 (AI 로 만든 효과음. 빌더가 Assets/Audio 에서 찾아 연결한다. 없으면 소리 없이 동작)
@@ -190,12 +191,19 @@ public class EchoSystem : MonoBehaviour
     }
 
     // 번쩍: point 주변 radius 안의 모든 윤곽을 color 로 한 번에 켠다 (유리 파괴, 센서 정답, 스테이지 클리어 연출)
-    public void Flash(Vector2 point, float radius, Color color, float duration, float strength = 1f)
+    // ownColor = true 이면 각 물체의 원래 색(Tint)으로 켠다 (보라 칸막이는 보라, 유리는 하늘색)
+    public void Flash(Vector2 point, float radius, Color color, float duration, float strength = 1f, bool ownColor = false)
     {
         EchoRevealable[] all = FindObjectsByType<EchoRevealable>(FindObjectsSortMode.None);
         foreach (EchoRevealable revealable in all)
         {
-            revealable.Reveal(point, color, radius, duration, strength);
+            Color c = color;
+            if (ownColor)
+            {
+                Tint tint = revealable.GetComponent<Tint>();
+                if (tint != null) c = tint.Color;
+            }
+            revealable.Reveal(point, c, radius, duration, strength);
         }
     }
 
@@ -470,6 +478,10 @@ public class EchoSystem : MonoBehaviour
     // 손뼉(strong) 줄기마다 발판 한 장을 만들고, 그 줄기는 멈춘다 (발소리는 굳지 않는다)
     public bool TryFreeze()
     {
+        if (!allowFreeze)
+        {
+            return false; // 이 스테이지에서는 굳히기가 없다 (스테이지 2 전용)
+        }
         if (freezeCharges >= 0 && freezeLeft <= 0)
         {
             if (GameManager.instance != null) GameManager.instance.ShowNotice("더 이상 소리를 굳힐 수 없다 (떨어지면 다시 채워진다)");
