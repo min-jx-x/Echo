@@ -94,6 +94,17 @@ public class GameManager : MonoBehaviour
         noticeText.text = "";
     }
 
+    private float lastEscapeTime = -10f;
+
+    private void QuitGame()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false; // 에디터에서는 Play 모드 종료
+#else
+        Application.Quit();
+#endif
+    }
+
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
@@ -102,21 +113,20 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        // Esc: 커서 풀기 / 화면 클릭: 다시 잠그기
+        // Esc: 게임 종료 (실수로 누르는 것을 막기 위해 2초 안에 한 번 더 눌러야 한다)
         if (keyboard.escapeKey.wasPressedThisFrame)
         {
-            LockCursor(false);
+            if (Time.unscaledTime - lastEscapeTime < 2f)
+            {
+                QuitGame();
+                return;
+            }
+            lastEscapeTime = Time.unscaledTime;
+            ShowNotice("Esc 한 번 더: 종료", new Color(1f, 1f, 1f, 0.8f));
         }
         if (Cursor.lockState != CursorLockMode.Locked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
             LockCursor(true);
-        }
-
-        // R 키를 누르면 현재 스테이지를 처음부터 다시 시작 (다음 방으로 넘어가는 중에는 막는다)
-        if (keyboard.rKey.wasPressedThisFrame && !(isCleared && transition != null))
-        {
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
-            return;
         }
 
         // 클리어한 상태에서 Enter 키를 누르면 다음 스테이지로 이동
@@ -169,6 +179,15 @@ public class GameManager : MonoBehaviour
         fragmentsCollected++;
         Sfx.Play(pickupClip);
         ShowNotice("[DATA] 복구됨  ·  " + label, new Color(0.45f, 1f, 0.6f));
+
+        // 보상: 공짜 큰 파동이 방 전체를 2초 정도 비춘다
+        EchoSystem echo = FindAnyObjectByType<EchoSystem>();
+        PlayerController player = FindAnyObjectByType<PlayerController>();
+        if (echo != null && player != null)
+        {
+            echo.RewardPulse(player.transform.position);
+        }
+        ObjectiveList.Complete("data");
         if (GlitchOverlay.instance != null)
         {
             GlitchOverlay.instance.Burst(0.3f, 0.5f);

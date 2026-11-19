@@ -1,7 +1,7 @@
 using UnityEngine;
 
 // 소리의 높낮이 (스테이지 4부터 마우스 휠로 바꾼다)
-//  Low  : 저음. 느리고 멀리 가며, 얇은 벽(SoundPermeable)을 통과하고 숨은 전선(HiddenWire)을 드러낸다
+//  Low  : 저음. 느리고 멀리 가며, 보라색 얇은 칸막이(SoundPermeable)를 통과한다
 //  Mid  : 기본 손뼉
 //  High : 고음. 빠르고 짧게 퍼지며, 유리(GlassPanel)를 깨뜨린다
 public enum SoundFrequency { Low, Mid, High }

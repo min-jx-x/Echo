@@ -27,6 +27,7 @@ public class EchoSystem : MonoBehaviour
 
     // 표현 방식: 소리가 닿은 벽·바닥·장치의 "형태"가 빛났다가 사라진다 (EchoRevealable)
     public EchoRevealable floor;         // 이 세계의 바닥 (조각으로 나뉘어 있다)
+    public EchoRevealable ceiling;       // 천장 (바닥과 같이, 소리가 지나가는 자리 위쪽이 드러난다)
     public Color floorColor = new Color(0.25f, 0.32f, 0.5f);
     public float wallRevealRadius = 0.5f;  // 벽에 닿은 지점에서 이 반경 안의 벽 조각만 드러난다
     public float floorRevealRadius = 0.4f; // 소리가 지나간 바로 그 자리의 바닥 조각만 드러난다
@@ -46,14 +47,17 @@ public class EchoSystem : MonoBehaviour
     public float lowLifetime = 3f;
     public float highSpeed = 9f;           // 고음: 빠르고 짧다 (약 6칸), 유리를 깬다
     public float highLifetime = 0.7f;
-    public Color lowColor = new Color(1f, 0.6f, 0.3f);   // 저음으로 드러난 전선 색
-    public Color highColor = new Color(0.85f, 1f, 1f);
+    // 주파수 색 = 4스테이지 센서 색 (주황 저음, 파랑 중음, 흰색 고음). 동심원, 화면 테두리, 주파수 표시에 같이 쓴다
+    public Color lowColor = new Color(1f, 0.6f, 0.3f);
+    public Color midColor = new Color(0.4f, 0.75f, 1f);
+    public Color highColor = new Color(0.9f, 1f, 1f);
+    public Image[] frequencyFrame;         // 화면 가장자리 테두리 (주파수 색으로 은은하게)
 
     // 과부하: 손뼉을 연달아 치면 렌더러에 부하가 쌓이고, 가득 차면 잠깐 아무 소리도 낼 수 없다 (발소리 포함)
     public bool useOverload = false;     // 빌더가 스테이지 1부터 켠다
-    public float heatPerClap = 0.34f;    // 손뼉 한 번에 쌓이는 부하 (3번 연속이면 가득)
+    public float heatPerClap = 0.25f;    // 손뼉 한 번에 쌓이는 부하 (4번 연속이면 가득)
     public float heatDecay = 0.15f;      // 1초에 식는 양
-    public float overloadDuration = 3f;  // 과부하로 먹통이 되는 시간
+    public float overloadDuration = 1.5f; // 과부하: 이 시간 동안 손뼉을 못 친다 (발소리는 된다). 화면은 글리치로 일그러진다
     public Image heatFill;               // 화면 아래 부하 게이지 (가로 길이 = 부하)
     private float heat;
     private float overloadUntil = -999f;
@@ -73,6 +77,10 @@ public class EchoSystem : MonoBehaviour
 
     // 마지막으로 손뼉을 친 시각 (GarbageCollector 가 읽는다)
     public float LastClapTime { get { return lastPlayerEchoTime; } }
+
+    // 반사판이 꺾은 소리의 길을 보여 주는 빛줄기 (SoundBeam)
+    public Material beamMaterial;
+    public Color beamColor = new Color(0.75f, 0.9f, 1f);
 
     // 손뼉을 칠 때 발밑에 퍼지는 동심원 (연출)
     public Material rippleMaterial;     // 빌더가 지정 (스스로 빛나는 반투명 재질)
@@ -176,9 +184,29 @@ public class EchoSystem : MonoBehaviour
             return;
         }
         SoundFrequency current = allowFrequency ? frequency : SoundFrequency.Mid;
-        Color color = current == SoundFrequency.Low ? lowColor : current == SoundFrequency.High ? highColor : new Color(0.4f, 0.75f, 1f);
+        Color color = current == SoundFrequency.Low ? lowColor : current == SoundFrequency.High ? highColor : midColor;
         float rippleSpeed = current == SoundFrequency.Low ? lowSpeed : current == SoundFrequency.High ? highSpeed : speed;
         EchoRipple.Spawn(origin, rippleMaterial, color, rippleSpeed, rippleRings);
+    }
+
+    // 번쩍: point 주변 radius 안의 모든 윤곽을 color 로 한 번에 켠다 (유리 파괴, 센서 정답, 스테이지 클리어 연출)
+    public void Flash(Vector2 point, float radius, Color color, float duration, float strength = 1f)
+    {
+        EchoRevealable[] all = FindObjectsByType<EchoRevealable>(FindObjectsSortMode.None);
+        foreach (EchoRevealable revealable in all)
+        {
+            revealable.Reveal(point, color, radius, duration, strength);
+        }
+    }
+
+    // 보상 파동: 데이터를 얻으면 공짜로 크고 빠른 소리가 방 전체를 비춘다 (과부하 열 없음, 센서는 작동시키지 않음)
+    public void RewardPulse(Vector2 origin)
+    {
+        Emit(origin, 120, 1.8f, false, 12f, 2);
+        if (rippleMaterial != null)
+        {
+            EchoRipple.Spawn(origin, rippleMaterial, new Color(0.45f, 1f, 0.6f), 12f, 4);
+        }
     }
 
     // 과부하 시작 (손뼉을 너무 많이 쳤거나, 가짜 코어를 밟았을 때)
@@ -187,8 +215,8 @@ public class EchoSystem : MonoBehaviour
         heat = 1f;
         overloadUntil = Time.time + overloadDuration;
         Sfx.Play(overloadClip);
-        if (GameManager.instance != null) GameManager.instance.ShowNotice("[OVERLOAD] 에코 렌더러 과부하: 잠시 아무것도 볼 수 없다");
-        if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.6f, 1f);
+        if (GameManager.instance != null) GameManager.instance.ShowNotice("[OVERLOAD] 에코 렌더러 과부하: 잠시 손뼉을 칠 수 없다");
+        if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(overloadDuration, 0.8f); // 암흑 대신 지지직 글리치
     }
 
     private void UpdateHeat()
@@ -273,18 +301,24 @@ public class EchoSystem : MonoBehaviour
                 break;
             default:
                 frequencyText.text = "주파수   저음  [ 중음 ]  고음 ";
-                frequencyText.color = new Color(0.7f, 0.8f, 1f);
+                frequencyText.color = midColor;
                 break;
+        }
+
+        if (frequencyFrame != null)
+        {
+            Color frame = frequency == SoundFrequency.Low ? lowColor : frequency == SoundFrequency.High ? highColor : midColor;
+            frame.a = 0.35f;
+            foreach (Image edge in frequencyFrame)
+            {
+                edge.color = frame;
+            }
         }
     }
 
     // 걸을 때 PlayerController 가 호출: 작은 발소리 (쿨타임 없음)
     public void EmitFootstep(Vector2 origin)
     {
-        if (useOverload && IsOverloaded)
-        {
-            return; // 과부하 중에는 발소리 에코도 꺼진다 (완전한 어둠)
-        }
         Emit(origin, footstepRays, footstepLifetime, false, footstepSpeed, footstepBounces);
         PlayVoice(footstepClip, footstepVolume, 1f);
     }
@@ -351,6 +385,15 @@ public class EchoSystem : MonoBehaviour
                 receiver.OnSoundHit(soundHit);
             }
 
+            // 손뼉 소리가 반사판에 처음 닿으면: 꺾인 소리의 길을 빛줄기로 보여 주고, 그 길 끝의 센서에 알린다
+            SoundReflector reflector = hit.collider.GetComponent<SoundReflector>();
+            if (reflector != null && wave.strong && !wave.bounced && Time.time - reflector.lastBeamTime > 0.6f)
+            {
+                reflector.lastBeamTime = Time.time;
+                Color frequencyBeam = wave.frequency == SoundFrequency.Low ? lowColor : wave.frequency == SoundFrequency.High ? highColor : beamColor;
+                SoundBeam.Fire(reflector, wave.direction, beamMaterial, frequencyBeam, true, wave.frequency);
+            }
+
             // 바로 직전에 반사판에서 꺾인 소리인지 표시한다
             // (다른 벽에 한 번 더 튕기면 지워진다 → 반사판에서 센서로 곧장 간 소리만 인정)
             wave.reflections = hit.collider.GetComponent<SoundReflector>() != null ? wave.reflections + 1 : 0;
@@ -396,6 +439,10 @@ public class EchoSystem : MonoBehaviour
         {
             floor.Reveal(wave.position, floorColor, floorRevealRadius, life);
         }
+        if (ceiling != null)
+        {
+            ceiling.Reveal(wave.position, wallColor, floorRevealRadius, life); // 천장은 벽과 같은 색
+        }
 
         // 바닥에 놓인 것들 (출구, 구덩이, 스위치, 발판, 다리). 색은 ColorOfFloor 와 같은 규칙
         Color color = ColorOfFloor(wave.position, wave.origin, wave.strong);
@@ -407,17 +454,14 @@ public class EchoSystem : MonoBehaviour
                 continue;
             }
 
-            // 숨은 전선은 저음이 지나갈 때만 드러난다
-            if (hit.GetComponent<HiddenWire>() != null)
+            // 데이터 조각(진짜·가짜)과 소리 다리는 놓인 바닥 색(예: 구덩이의 빨강)이 아니라 자기 색(하늘색)으로 빛난다
+            Color own = color;
+            if (hit.GetComponent<DataFragment>() != null || hit.GetComponent<CorruptCore>() != null || hit.GetComponent<SensorBridge>() != null)
             {
-                if (wave.frequency == SoundFrequency.Low)
-                {
-                    revealable.Reveal(wave.position, lowColor, floorRevealRadius, wallDotLife * 1.5f);
-                }
-                continue;
+                own = hit.GetComponent<Tint>().Color;
+                own.a = 1f;
             }
-
-            revealable.Reveal(wave.position, color, floorRevealRadius, life);
+            revealable.Reveal(wave.position, own, floorRevealRadius, life);
         }
 
     }
@@ -521,7 +565,8 @@ public class EchoSystem : MonoBehaviour
     // 부딪힌 물체의 색: 문 등 색이 있는 장치는 그 색, 나머지는 벽 색
     private Color ColorOfSolid(Collider2D solid)
     {
-        bool isDevice = solid.GetComponent<SafeGate>() != null;
+        // 노란 문, 센서(주파수 색), 유리는 자기 색으로 보인다 → 무엇인지 색으로 알아볼 수 있다
+        bool isDevice = solid.GetComponent<SafeGate>() != null || solid.GetComponent<SoundSensor>() != null || solid.GetComponent<GlassPanel>() != null;
 
         if (isDevice)
         {

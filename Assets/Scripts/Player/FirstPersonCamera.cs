@@ -17,7 +17,12 @@ public class FirstPersonCamera : MonoBehaviour
     public float bobAmount = 0.025f;    // 걸을 때 고개가 위아래로 흔들리는 정도
     public float bobPerUnit = 3.2f;     // 1만큼 걸을 때 흔들림이 진행되는 정도 (걸음 박자)
 
+    public static FirstPersonCamera instance; // 어디서든 Shake 를 부를 수 있게
+
     private Vector3 basePosition;       // 원래 눈 위치
+    private float shakeAmount;          // 화면 흔들림 세기 (도)
+    private float shakeTime;            // 남은 흔들림 시간
+    private float shakeDuration;
     private float bobPhase;
     private Rigidbody2D playerBody;
 
@@ -25,6 +30,26 @@ public class FirstPersonCamera : MonoBehaviour
     public Vector2 Forward2D
     {
         get { return new Vector2(Mathf.Cos(yaw * Mathf.Deg2Rad), Mathf.Sin(yaw * Mathf.Deg2Rad)); }
+    }
+
+    private void Awake()
+    {
+        instance = this;
+    }
+
+    // 화면 흔들림 (퍼즐 정답, 유리 파괴 같은 "손맛" 연출). amount = 최대 각도, duration = 초
+    public static void Shake(float amount, float duration)
+    {
+        if (instance == null)
+        {
+            return;
+        }
+        if (amount >= instance.shakeAmount * (instance.shakeTime / Mathf.Max(instance.shakeDuration, 0.01f)))
+        {
+            instance.shakeAmount = amount;
+            instance.shakeTime = duration;
+            instance.shakeDuration = duration;
+        }
     }
 
     private void Start()
@@ -85,5 +110,13 @@ public class FirstPersonCamera : MonoBehaviour
         float p = pitch * Mathf.Deg2Rad;
         Vector3 forward = new Vector3(Mathf.Cos(y) * Mathf.Cos(p), Mathf.Sin(y) * Mathf.Cos(p), -Mathf.Sin(p));
         transform.rotation = Quaternion.LookRotation(forward, Vector3.back); // 위쪽 = -Z
+
+        // 흔들림: 남은 시간에 비례해 약해지는 무작위 회전
+        if (shakeTime > 0f)
+        {
+            shakeTime -= Time.deltaTime;
+            float power = shakeAmount * Mathf.Clamp01(shakeTime / Mathf.Max(shakeDuration, 0.01f));
+            transform.rotation *= Quaternion.Euler(Random.Range(-power, power), Random.Range(-power, power), Random.Range(-power, power) * 0.5f);
+        }
     }
 }

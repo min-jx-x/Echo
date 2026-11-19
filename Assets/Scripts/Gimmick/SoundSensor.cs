@@ -6,11 +6,20 @@ using UnityEngine;
 public class SoundSensor : MonoBehaviour, ISoundReceiver
 {
     public SafeGate[] gates;
+    public SensorBridge[] bridges = new SensorBridge[0]; // 작동하면 놓을 다리들
     public EchoSystem echo;
     public int requiredReflections = 1;
     public bool requireStrong = true;
     public float holdTime = 0f;
     public Color activeColor = new Color(0.4f, 1f, 0.55f);
+    public string activateMessage = "";  // 작동했을 때 문구 (비어 있으면 기본 문구)
+    public AudioClip activateClip;       // 정답 효과음 (잠금 해제음)
+    public string objectiveKey = "";     // 작동하면 할 일 목록에서 끝낼 단계
+
+    // 주파수 잠금 (스테이지 4): 정해진 주파수의 손뼉에만 반응한다. 센서 색 = 주파수 색 (주황 저음, 파랑 중음, 흰색 고음)
+    public bool requireFrequency = false;
+    public SoundFrequency requiredFrequency = SoundFrequency.Mid;
+    private float nextHintTime;
 
     // 위치 알림: 작동 전에는 일정 간격으로 스스로 희미하게 깜빡이고 낮게 삑 울린다 (처음 보는 사람이 센서를 찾을 수 있게)
     public float beaconInterval = 2.5f;
@@ -19,6 +28,7 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
     private EchoRevealable revealable;
 
     private bool activated;
+    public bool IsActivated { get { return activated; } }
     private float closeTime;
     private Color idleColor;
     private Tint tint;
@@ -58,21 +68,50 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
         {
             return;
         }
+        if (requireFrequency && hit.frequency != requiredFrequency)
+        {
+            // 틀린 주파수: 어떤 소리가 필요한지 알려 준다 (너무 자주 뜨지 않게 2초 간격)
+            if (GameManager.instance != null && Time.time >= nextHintTime)
+            {
+                nextHintTime = Time.time + 2f;
+                string[] names = { "저음 (1번, 주황)", "중음 (2번, 파랑)", "고음 (3번, 흰색)" };
+                GameManager.instance.ShowNotice("이 센서는 " + names[(int)requiredFrequency] + "에만 반응한다", idleColor);
+            }
+            return;
+        }
 
         activated = true;
         closeTime = Time.time + holdTime;
         if (tint != null) tint.Color = activeColor;
 
+        // 정답 연출: 화면 흔들림 + 잠금 해제음 + 센서에서 문/다리까지 빛이 흘러간다
+        FirstPersonCamera.Shake(0.8f, 0.3f);
+        ObjectiveList.Complete(objectiveKey);
+        Sfx.Play(activateClip);
+        Material lineMaterial = echo != null ? echo.beamMaterial : null;
+        if (echo != null) echo.Flash(transform.position, 1.5f, activeColor, 1.5f);
+
         foreach (SafeGate gate in gates)
         {
             gate.Open();
-            if (echo != null) echo.Emit(gate.transform.position, 24, 0.8f); // 문이 열리는 소리
+            SignalLine.Send(transform.position, gate.transform.position, lineMaterial, activeColor, echo); // 도착하면 문 쪽에서 소리가 퍼진다
+        }
+        string progress = "";
+        foreach (SensorBridge bridge in bridges)
+        {
+            bridge.Place();
+            SignalLine.Send(transform.position, bridge.transform.position, lineMaterial, activeColor, echo);
+            if (bridge.requiredSignals > 1)
+            {
+                progress = bridge.IsPlaced ? "  ·  다리 완성!" : "  ·  다리 신호 " + bridge.Signals + " / " + bridge.requiredSignals;
+            }
         }
 
         if (GameManager.instance != null)
         {
-            string message = holdTime > 0f ? "센서 작동: 문이 " + holdTime.ToString("0") + "초 동안 열린다" : "센서 작동: 어딘가의 문이 열렸다";
-            GameManager.instance.ShowNotice(message, activeColor);
+            string message = activateMessage != "" ? activateMessage
+                : holdTime > 0f ? "센서 작동: 문이 " + holdTime.ToString("0") + "초 동안 열린다" : "센서 작동: 어딘가의 문이 열렸다";
+            GameManager.instance.ShowNotice(message + progress, activeColor);
         }
         if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.2f, 0.5f);
     }

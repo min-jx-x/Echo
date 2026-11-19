@@ -3,4 +3,7 @@ public interface IInteractable
 {
     // player: 상호작용을 시도한 플레이어
     void Interact(PlayerController player);
+
+    // 가까이 가서 바라보면 화면에 뜨는 안내 문구 (예: "E  반사판 돌리기")
+    string PromptText { get; }
 }

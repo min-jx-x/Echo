@@ -15,7 +15,10 @@ public static class BuildTool
     public static void BuildWindows()
     {
         // 빌드 목록에 켜져 있는 씬만, 목록 순서대로 (첫 씬 = 타이틀)
-        string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
+        // 파일이 실제로 있는 씬만 (지운 씬이 목록에 남아 있으면 빌드가 실패한다). 정리된 목록을 다시 저장해 둔다
+        EditorBuildSettingsScene[] existing = EditorBuildSettings.scenes.Where(scene => File.Exists(scene.path)).ToArray();
+        EditorBuildSettings.scenes = existing;
+        string[] scenes = existing.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
         if (scenes.Length == 0)
         {
             EditorUtility.DisplayDialog("빌드", "빌드 목록에 씬이 없어요.\n먼저 ParallelEscape > 스테이지 전체 만들기 를 실행해 주세요.", "확인");

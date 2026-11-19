@@ -1,31 +1,79 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// 가비지 컬렉터(GC) 압박: 일정 시간 동안 손뼉(일부러 낸 소리)이 없으면
-// "참조되지 않는 객체"로 판정되어 플레이어가 삭제된다 → 스테이지 재시작
+// 가비지 컬렉터(GC) 스캔: 일정 간격으로 빨간 스캔선이 방을 아래에서 위로 훑고 지나간다
+//  - 스캔선이 지나갈 때 "참조되지 않은 객체"(최근에 소리를 내지 않은 것)는 지워진다
+//  - 플레이어: 선이 지나가는 순간 직전 referenceWindow 초 안에 손뼉을 쳤으면 "참조 중" → 살아남는다
+//  - 버려진 물건(garbage): 선이 지나가면 빨간 파편으로 부서지며 실제로 사라진다 → GC 가 무엇을 하는지 눈으로 보여 준다
+//  - 첫 스캔은 연습: 참조가 없어도 경고만 한다
 // 실제 C# 의 GC 가 아무도 참조하지 않는 객체를 메모리에서 지우는 것을 게임 규칙으로 바꾼 것
 public class GarbageCollector : MonoBehaviour
 {
     public EchoSystem echo;
-    public float warnAfter = 5.5f;     // 이 시간만큼 조용하면 경고 시작
-    public float deleteAfter = 9f;     // 이 시간만큼 조용하면 삭제
+    public float firstScanDelay = 6f;    // 시작 후 첫 스캔까지 (독백을 읽는 동안)
+    public float scanInterval = 11f;     // 스캔이 끝나고 다음 스캔까지
+    public float countdown = 3f;         // 스캔 전 카운트다운
+    public float scanSpeed = 3f;         // 스캔선 속도 (초당)
+    public float referenceWindow = 2f;   // 선이 닿기 전 이 시간 안에 손뼉을 쳤으면 안전
+    public float minY = -5.6f;
+    public float maxY = 5.6f;
+    public float halfWidth = 4.6f;
+    public float lineHeight = 2.4f;      // 스캔 "벽" 높이 (벽 높이 정도)
+    public Color scanColor = new Color(1f, 0.25f, 0.25f);
     public Text warningText;
-    public AudioClip warningClip;      // AI 로 만든 경고음
+    public AudioClip warningClip;        // AI 로 만든 경고음
+    public AudioClip deleteClip;         // 물건이 지워지는 소리
+    public GameObject[] garbage = new GameObject[0];
 
-    private float startTime;
-    private float corruptTime = -999f;   // 가짜 코어를 밟은 시각
-    private float corruptRemain;         // 그때 남겨 줄 시간
+    private enum Phase { Waiting, Countdown, Scanning }
+    private Phase phase = Phase.Waiting;
+    private float phaseTime;
+    private float scanY;
+    private bool playerChecked;
+    private bool firstScan = true;
     private AudioSource beep;
     private float nextBeepTime;
+    private float nextRevealTime;
+    private LineRenderer[] lines;
+    private EchoRevealable[] revealables;
+    private PlayerController player;
+    private readonly List<GameObject> remainingGarbage = new List<GameObject>();
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
     private void Start()
     {
-        startTime = Time.time + 3f; // 시작 직후 독백을 읽을 시간 3초
+        phaseTime = Time.time + firstScanDelay;
         beep = gameObject.AddComponent<AudioSource>();
         beep.spatialBlend = 0f; // 머릿속에서 울리는 시스템 소리 (방향 없음)
         beep.playOnAwake = false;
         beep.clip = warningClip;
-        SetWarning(false, 0f);
+        player = FindAnyObjectByType<PlayerController>();
+        revealables = FindObjectsByType<EchoRevealable>(FindObjectsSortMode.None);
+        remainingGarbage.AddRange(garbage);
+
+        // 스캔선: 바닥, 가운데, 위 세 줄 + 양 끝 세로선 → 빨간 "스캔 벽"
+        lines = new LineRenderer[3];
+        for (int i = 0; i < lines.Length; i++)
+        {
+            GameObject lineObject = new GameObject("GC Scan Line");
+            lineObject.transform.SetParent(transform, false);
+            LineRenderer line = lineObject.AddComponent<LineRenderer>();
+            line.sharedMaterial = echo != null ? echo.beamMaterial : null;
+            line.useWorldSpace = true;
+            line.widthMultiplier = i == 0 ? 0.06f : 0.03f;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            line.positionCount = 2;
+            MaterialPropertyBlock block = new MaterialPropertyBlock();
+            Color c = scanColor;
+            c.a = i == 0 ? 1f : 0.5f;
+            block.SetColor(BaseColorId, c);
+            line.SetPropertyBlock(block);
+            line.enabled = false;
+            lines[i] = line;
+        }
+        SetWarning(false, 0f, "");
     }
 
     private void Update()
@@ -33,50 +81,173 @@ public class GarbageCollector : MonoBehaviour
         GameManager manager = GameManager.instance;
         if (echo == null || manager == null || manager.isCleared || manager.isGameOver)
         {
-            SetWarning(false, 0f);
+            SetWarning(false, 0f, "");
+            ShowLines(false);
             return;
         }
 
-        float silent = Time.time - Mathf.Max(startTime, echo.LastClapTime);
-        if (corruptTime > echo.LastClapTime)
+        switch (phase)
         {
-            // 가짜 코어를 밟은 뒤 아직 손뼉을 못 쳤다: 삭제까지 corruptRemain 초만 남은 상태로 당겨진다
-            silent = Mathf.Max(silent, deleteAfter - corruptRemain + (Time.time - corruptTime));
+            case Phase.Waiting:
+                if (Time.time >= phaseTime)
+                {
+                    StartCountdown(countdown);
+                }
+                break;
+
+            case Phase.Countdown:
+                float remain = phaseTime - Time.time;
+                SetWarning(true, 0.4f, "[GC] 스캔 " + Mathf.CeilToInt(Mathf.Max(remain, 0.01f)) + (firstScan ? "\n빨간 선이 지나갈 때 손뼉" : ""));
+                Beep(0.5f);
+                if (remain <= 0f)
+                {
+                    phase = Phase.Scanning;
+                    scanY = minY;
+                    playerChecked = false;
+                    ShowLines(true);
+                }
+                break;
+
+            case Phase.Scanning:
+                Scan();
+                break;
         }
-        if (silent < warnAfter)
+    }
+
+    private void Scan()
+    {
+        scanY += scanSpeed * Time.deltaTime;
+        float playerY = player != null ? player.transform.position.y : 0f;
+        float distance = playerY - scanY;
+        float danger = Mathf.Clamp01(1f - distance / 3f);
+        bool referenced = Time.time - echo.LastClapTime <= referenceWindow;
+        string state = referenced ? "<color=#7dff9a>참조 중</color>" : "<color=#ff6b6b>참조 없음</color>";
+        SetWarning(!playerChecked, playerChecked ? 0f : danger, "[GC] " + state);
+        if (!playerChecked) Beep(Mathf.Lerp(0.5f, 0.12f, danger));
+
+        // 스캔선 위치
+        float[] heights = { -0.03f, -lineHeight * 0.5f, -lineHeight };
+        for (int i = 0; i < lines.Length; i++)
         {
-            SetWarning(false, 0f);
+            lines[i].SetPosition(0, new Vector3(-halfWidth, scanY, heights[i]));
+            lines[i].SetPosition(1, new Vector3(halfWidth, scanY, heights[i]));
+        }
+
+        // 스캔선이 지나가는 자리의 벽과 바닥이 빨갛게 드러난다 (0.1초마다)
+        if (Time.time >= nextRevealTime)
+        {
+            nextRevealTime = Time.time + 0.1f;
+            foreach (EchoRevealable revealable in revealables)
+            {
+                if (revealable == null) continue;
+                for (float x = -4f; x <= 4.01f; x += 2f)
+                {
+                    revealable.Reveal(new Vector2(x, scanY), scanColor, 0.5f, 1.2f, 0.6f);
+                }
+            }
+        }
+
+        // 버려진 물건: 선이 지나가면 지워진다
+        for (int i = remainingGarbage.Count - 1; i >= 0; i--)
+        {
+            GameObject item = remainingGarbage[i];
+            if (item == null || item.transform.position.y > scanY)
+            {
+                continue;
+            }
+            remainingGarbage.RemoveAt(i);
+            DeleteGarbage(item);
+        }
+
+        // 플레이어 판정
+        if (!playerChecked && player != null && scanY >= playerY)
+        {
+            playerChecked = true;
+            if (referenced)
+            {
+                GameManager.instance.ShowNotice("[GC] 참조 확인", new Color(0.45f, 1f, 0.6f));
+            }
+            else if (firstScan)
+            {
+                GameManager.instance.ShowNotice("[GC] 경고: 다음엔 삭제된다", scanColor);
+                if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.4f, 0.8f);
+                FirstPersonCamera.Shake(0.8f, 0.3f);
+            }
+            else
+            {
+                GameManager.instance.GameOver("[GC] 삭제되었다");
+                return;
+            }
+        }
+
+        if (scanY >= maxY)
+        {
+            phase = Phase.Waiting;
+            phaseTime = Time.time + scanInterval;
+            firstScan = false;
+            ShowLines(false);
+            SetWarning(false, 0f, "");
+        }
+    }
+
+    private void DeleteGarbage(GameObject item)
+    {
+        Bounds bounds = new Bounds(item.transform.position, Vector3.one * 0.5f);
+        bool has = false;
+        foreach (Renderer part in item.GetComponentsInChildren<Renderer>())
+        {
+            if (!has) { bounds = part.bounds; has = true; }
+            else bounds.Encapsulate(part.bounds);
+        }
+        echo.Flash(item.transform.position, 0.8f, scanColor, 1.5f);
+        GlassShard.Burst(bounds, item.transform.position, echo.beamMaterial, scanColor, 22);
+        if (deleteClip != null) AudioSource.PlayClipAtPoint(deleteClip, item.transform.position);
+        GameManager.instance.ShowNotice("[GC] 삭제됨: " + item.name, scanColor);
+        item.SetActive(false);
+    }
+
+    // 가짜 코어가 호출: 곧바로 스캔이 시작된다 (과부하로 손뼉을 못 치는 동안 선이 다가온다)
+    public void Corrupt(float delay)
+    {
+        if (phase == Phase.Scanning)
+        {
             return;
         }
+        firstScan = false;
+        StartCountdown(Mathf.Max(delay, 1f));
+    }
 
-        float danger = Mathf.InverseLerp(warnAfter, deleteAfter, silent); // 0 → 1
-        float remain = Mathf.Max(0f, deleteAfter - silent);
-        SetWarning(true, danger);
-        warningText.text = "[GC] 참조되지 않는 객체 감지  ·  삭제까지 " + remain.ToString("0.0") + "초\n소리를 내서 존재를 알려라";
+    private void StartCountdown(float seconds)
+    {
+        phase = Phase.Countdown;
+        phaseTime = Time.time + seconds;
+    }
 
-        // 남은 시간이 줄수록 경고음이 빨라진다
+    private void Beep(float interval)
+    {
         if (Time.time >= nextBeepTime && beep.clip != null)
         {
             beep.Play();
-            nextBeepTime = Time.time + Mathf.Lerp(0.6f, 0.15f, danger);
+            nextBeepTime = Time.time + interval;
         }
+    }
 
-        if (silent >= deleteAfter)
+    private void ShowLines(bool on)
+    {
+        if (lines == null) return;
+        foreach (LineRenderer line in lines)
         {
-            manager.GameOver("[GC] 객체가 삭제되었다");
+            line.enabled = on;
         }
     }
 
-    // 가짜 코어가 호출: 다음 손뼉 전까지 삭제까지 remain 초만 남는다
-    public void Corrupt(float remain)
+    private void SetWarning(bool on, float danger, string message)
     {
-        corruptTime = Time.time;
-        corruptRemain = remain;
-    }
-
-    private void SetWarning(bool on, float danger)
-    {
-        if (warningText != null) warningText.gameObject.SetActive(on);
+        if (warningText != null)
+        {
+            warningText.gameObject.SetActive(on);
+            warningText.text = message;
+        }
         if (GlitchOverlay.instance != null) GlitchOverlay.instance.dangerLevel = danger;
     }
 }

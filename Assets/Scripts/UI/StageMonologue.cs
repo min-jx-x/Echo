@@ -10,6 +10,7 @@ public class StageMonologue : MonoBehaviour
     public bool eerie;
     public float holdTime = 3.5f;
     public float fadeTime = 1f;
+    public float startDelay = 0f;   // 이만큼 기다렸다가 나타난다 (튜토리얼: 조작법 창이 먼저)
 
     private const string GlitchChars = "#%@&?/";
 
@@ -26,7 +27,13 @@ public class StageMonologue : MonoBehaviour
     private void Update()
     {
         elapsed += Time.deltaTime;
-        float alpha = elapsed < holdTime ? 1f : 1f - (elapsed - holdTime) / fadeTime;
+        if (elapsed < startDelay)
+        {
+            monologueText.color = new Color(monologueText.color.r, monologueText.color.g, monologueText.color.b, 0f);
+            return;
+        }
+        float shown = elapsed - startDelay;
+        float alpha = shown < holdTime ? 1f : 1f - (shown - holdTime) / fadeTime;
         if (alpha <= 0f)
         {
             gameObject.SetActive(false);

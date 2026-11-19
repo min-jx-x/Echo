@@ -7,18 +7,19 @@ using UnityEngine.InputSystem;
 public class PlayerController : MonoBehaviour
 {
     public int worldIndex;             // 출구 판정용 세계 번호 (이 게임은 0 하나)
-    public float speed = 2.4f;         // 이동 속력 (사람이 걷는 느낌)
+    public float speed = 2.4f;         // 이동 속력 (사람이 걷는 느낌. 3.2 는 너무 빨랐다)
     public float acceleration = 12f;   // 출발·멈춤이 부드러워지는 정도 (클수록 즉각적)
-    public float interactRange = 1.6f; // 상호작용 가능한 거리
+    public float interactRange = 1.8f; // 상호작용 가능한 거리
     public FirstPersonCamera view;     // 1인칭 시점 (바라보는 방향 기준으로 이동·상호작용)
     public bool isControlled;          // 현재 조작 중인 플레이어인지
     public EchoSystem echo;              // 에코 시스템 (손뼉, 발소리, 굳히기, 주파수)
+    public UnityEngine.UI.Text interactPrompt; // 장치 앞에서 "E  반사판 돌리기" 같은 안내
     public float footstepInterval = 1.0f; // 이만큼 걸을 때마다 발소리 에코가 난다 (한 걸음)
 
     // 작은 점프 (Space): 굳힌 소리 발판 사이 틈이나 발판 끝에서 살짝 넘어가는 용도
     // 진짜 높이가 있는 게 아니라 "잠깐 바닥에 안 닿는 상태"다 → 그동안은 구덩이에 떨어지지 않는다
     // 거리 = 걷는 속도 x 공중 시간 = 약 1.2칸 (구덩이를 통째로 넘을 수는 없다)
-    public float jumpDuration = 0.5f;   // 공중에 떠 있는 시간
+    public float jumpDuration = 0.5f;   // 공중에 떠 있는 시간 (속력 2.4 x 0.5 = 약 1.2칸)
     public float jumpHeight = 0.3f;     // 눈높이가 올라가는 정도 (보이는 연출용)
     public float jumpCooldown = 0.15f;  // 착지 후 다시 뛸 수 있을 때까지
 
@@ -98,14 +99,15 @@ public class PlayerController : MonoBehaviour
             }
         }
 
-        // E 키: 가까이 있는 물체와 상호작용
-        if (keyboard.eKey.wasPressedThisFrame)
+        // E 키: 가까이 있는 물체와 상호작용. 바라보고 있으면 안내 문구를 띄운다
+        IInteractable nearby = FindNearest<IInteractable>();
+        if (interactPrompt != null)
         {
-            IInteractable interactable = FindNearest<IInteractable>();
-            if (interactable != null)
-            {
-                interactable.Interact(this);
-            }
+            interactPrompt.text = nearby != null ? nearby.PromptText : "";
+        }
+        if (keyboard.eKey.wasPressedThisFrame && nearby != null)
+        {
+            nearby.Interact(this);
         }
 
         // 왼쪽 클릭: 손뼉 (소리를 내서 에코로 주변을 파악한다). Space 는 점프로 바뀌었다

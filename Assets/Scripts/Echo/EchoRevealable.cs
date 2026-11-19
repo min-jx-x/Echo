@@ -24,7 +24,7 @@ public class EchoRevealable : MonoBehaviour
     // 그 뒤에는 afterglow 비율의 희미한 잔상만 남았다가 서서히 사라진다
     // → 밝은 띠가 파동의 앞부분을 따라 퍼져 나가고, 지나간 자리는 희미하게 기억된다
     public float pulseTime = 0.3f;
-    public float afterglow = 0.15f;
+    public float afterglow = 0.2f;
 
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     private static readonly Dictionary<Mesh, Mesh> edgeMeshCache = new Dictionary<Mesh, Mesh>(); // 같은 모델은 한 번만 계산
