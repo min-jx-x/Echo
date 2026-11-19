@@ -22,7 +22,16 @@ public class PlayerController : MonoBehaviour
     public float knockbackSpeed = 6f;     // 충격으로 밀려나는 속력
     public float knockbackTime = 0.3f;    // 밀려나는 시간 (속력 x 시간 = 밀려나는 거리)
 
+    // 작은 점프 (Space): 굳힌 소리 발판 사이 틈이나 발판 끝에서 살짝 넘어가는 용도
+    // 진짜 높이가 있는 게 아니라 "잠깐 바닥에 안 닿는 상태"다 → 그동안은 구덩이에 떨어지지 않는다
+    // 거리 = 걷는 속도 x 공중 시간 = 약 1.2칸 (구덩이를 통째로 넘을 수는 없다)
+    public float jumpDuration = 0.5f;   // 공중에 떠 있는 시간
+    public float jumpHeight = 0.3f;     // 눈높이가 올라가는 정도 (보이는 연출용)
+    public float jumpCooldown = 0.15f;  // 착지 후 다시 뛸 수 있을 때까지
+
     public bool IsFalling { get; private set; }
+    public bool IsAirborne { get; private set; }  // 공중에 있는지 (Pit 이 읽는다)
+    public float JumpOffset { get; private set; } // 지금 눈높이가 올라간 정도 (FirstPersonCamera 가 읽는다)
 
     private Rigidbody2D playerRigidbody;
     private Tint playerTint;
@@ -30,6 +39,8 @@ public class PlayerController : MonoBehaviour
     private Vector2 knockbackVelocity;
     private float knockbackTimer;
     private float footstepDistance;    // 마지막 발소리 이후 걸은 거리
+    private float jumpTime;            // 점프한 뒤 지난 시간
+    private float nextJumpTime;
 
     private void Awake()
     {
@@ -92,11 +103,17 @@ public class PlayerController : MonoBehaviour
 
         // 대각선 이동이 더 빨라지지 않도록 정규화(크기 1)한 뒤 속력을 곱한다
         // 원하는 속도로 바로 바뀌지 않고 서서히 가속·감속한다 (사람이 걷기 시작하고 멈추는 느낌)
+        // 공중에서는 방향을 바꿀 수 없다 (뛰기 전의 속도 그대로 날아간다)
         Vector2 targetVelocity = direction.normalized * speed;
-        playerRigidbody.linearVelocity = Vector2.MoveTowards(playerRigidbody.linearVelocity, targetVelocity, acceleration * Time.deltaTime);
+        if (!IsAirborne)
+        {
+            playerRigidbody.linearVelocity = Vector2.MoveTowards(playerRigidbody.linearVelocity, targetVelocity, acceleration * Time.deltaTime);
+        }
 
-        // 발소리: 에코가 있는 세계에서 걸으면 일정 거리마다 작은 소리가 나서 바로 주변이 보인다
-        if (echo != null && direction != Vector2.zero)
+        UpdateJump(keyboard);
+
+        // 발소리: 에코가 있는 세계에서 걸으면 일정 거리마다 작은 소리가 나서 바로 주변이 보인다 (공중에서는 없음)
+        if (echo != null && direction != Vector2.zero && !IsAirborne)
         {
             footstepDistance += speed * Time.deltaTime;
             if (footstepDistance >= footstepInterval)
@@ -116,11 +133,8 @@ public class PlayerController : MonoBehaviour
             }
         }
 
-        // Space 키
-        //  - 평행세계: 소리를 내서 에코로 주변을 파악한다
-        //  - 내 세계: 평행세계의 같은 자리에 공명을 보낸다 (Tab 으로 넘어가면 그 주변이 보인다)
-        bool clap = keyboard.spaceKey.wasPressedThisFrame
-            || (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked);
+        // 왼쪽 클릭: 손뼉 (소리를 내서 에코로 주변을 파악한다). Space 는 점프로 바뀌었다
+        bool clap = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked;
         if (clap)
         {
             if (echo != null)
@@ -160,6 +174,35 @@ public class PlayerController : MonoBehaviour
             if (dial != null)
             {
                 dial.Decrease();
+            }
+        }
+    }
+
+    // Space 로 뛰고, 시간이 지나면 착지한다. 눈높이는 포물선(위로 올라갔다 내려옴)
+    private void UpdateJump(Keyboard keyboard)
+    {
+        if (!IsAirborne)
+        {
+            if (keyboard.spaceKey.wasPressedThisFrame && Time.time >= nextJumpTime)
+            {
+                IsAirborne = true;
+                jumpTime = 0f;
+            }
+            return;
+        }
+
+        jumpTime += Time.deltaTime;
+        float t = Mathf.Clamp01(jumpTime / jumpDuration);
+        JumpOffset = 4f * jumpHeight * t * (1f - t);
+        if (t >= 1f)
+        {
+            // 착지: 쿵 하는 발소리가 나서 내려선 자리 주변이 보인다. 착지한 곳이 구덩이면 Pit 이 떨어뜨린다
+            IsAirborne = false;
+            JumpOffset = 0f;
+            nextJumpTime = Time.time + jumpCooldown;
+            if (echo != null)
+            {
+                echo.EmitFootstep(transform.position);
             }
         }
     }

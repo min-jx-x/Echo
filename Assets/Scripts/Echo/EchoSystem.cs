@@ -34,6 +34,7 @@ public class EchoSystem : MonoBehaviour
     public float wallRevealRadius = 0.5f;  // 벽에 닿은 지점에서 이 반경 안의 벽 조각만 드러난다
     public float floorRevealRadius = 0.4f; // 소리가 지나간 바로 그 자리의 바닥 조각만 드러난다
     public bool showDots = false;          // 예전 점 표현도 같이 보일지
+    public float reflectedBrightness = 0.35f; // 튕겨 돌아온 소리가 벽을 비추는 밝기 (처음 소리 = 1)
 
     // 음파 동결: 손뼉 소리가 퍼지는 도중 우클릭하면 그 자리에 발판이 생긴다
     public Material frozenMaterial;        // 굳은 소리 발판 재질 (빌더가 지정)
@@ -69,6 +70,8 @@ public class EchoSystem : MonoBehaviour
     // 소리 파일 (AI 로 만든 효과음. 빌더가 Assets/Audio 에서 찾아 연결한다. 없으면 소리 없이 동작)
     public AudioClip clapClip;
     public AudioClip footstepClip;
+    public AudioClip overloadClip;   // 과부하 (AI 효과음)
+    public AudioClip freezeClip;     // 소리 굳히기 (AI 효과음)
     public float footstepVolume = 0.35f;
     private AudioSource voice; // 플레이어가 내는 소리 (머릿속 기준이라 2D)
 
@@ -96,6 +99,7 @@ public class EchoSystem : MonoBehaviour
         public int bounces;     // 남은 반사 횟수
         public float speed;     // 이 줄기의 속력 (손뼉과 발소리가 다르다)
         public int reflections;   // 반사판을 연속으로 거친 횟수 (다른 벽에 튕기면 0 으로)
+        public bool bounced;      // 한 번이라도 튕겨 돌아온 소리인지 (파도 표현: 튕긴 소리는 약하게, 바닥은 안 그린다)
         public SoundFrequency frequency; // 소리의 높낮이
         public bool strong;     // 일부러 낸 큰 소리인지 (발소리는 false) → 귀신을 밀어낼 수 있는지
     }
@@ -192,6 +196,7 @@ public class EchoSystem : MonoBehaviour
     {
         heat = 1f;
         overloadUntil = Time.time + overloadDuration;
+        Sfx.Play(overloadClip);
         if (GameManager.instance != null) GameManager.instance.ShowNotice("[OVERLOAD] 에코 렌더러 과부하: 잠시 아무것도 볼 수 없다");
         if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.6f, 1f);
     }
@@ -378,7 +383,7 @@ public class EchoSystem : MonoBehaviour
             EchoRevealable revealable = hit.collider.GetComponent<EchoRevealable>();
             if (revealable != null)
             {
-                revealable.Reveal(hit.point, ColorOfSolid(hit.collider), wallRevealRadius, wallDotLife);
+                revealable.Reveal(hit.point, ColorOfSolid(hit.collider), wallRevealRadius, wallDotLife, wave.bounced ? reflectedBrightness : 1f);
             }
             if (showDots)
             {
@@ -388,6 +393,7 @@ public class EchoSystem : MonoBehaviour
             wave.position = hit.point + hit.normal * 0.02f;               // 벽 안으로 파고들지 않게 살짝 띄운다
             wave.direction = Vector2.Reflect(wave.direction, hit.normal); // 입사각 = 반사각
             wave.bounces--;
+            wave.bounced = true;
         }
         else
         {
@@ -406,6 +412,13 @@ public class EchoSystem : MonoBehaviour
     // 소리가 지나가는 자리의 바닥 조각과, 그 자리에 있는 장치들을 드러낸다
     private void RevealFloor(Wave wave)
     {
+        // 파도 표현: 바닥은 처음 퍼져 나가는 소리의 앞부분만 그린다
+        // (튕겨 돌아온 소리까지 바닥을 그리면 방 전체가 계속 다시 켜져서, 다 보였다가 한꺼번에 사라지는 것처럼 보인다)
+        if (wave.bounced)
+        {
+            return;
+        }
+
         float life = wallDotLife * 0.8f;
         if (floor != null)
         {
@@ -467,6 +480,10 @@ public class EchoSystem : MonoBehaviour
         if (made > 0 && GlitchOverlay.instance != null)
         {
             GlitchOverlay.instance.Burst(0.12f, 0.4f);
+        }
+        if (made > 0)
+        {
+            Sfx.Play(freezeClip);
         }
         if (made > 0 && freezeCharges >= 0)
         {

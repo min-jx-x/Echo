@@ -18,7 +18,7 @@ public class Pit : MonoBehaviour
     private void OnTriggerStay2D(Collider2D other)
     {
         PlayerController player = other.GetComponent<PlayerController>();
-        if (player == null || player.IsFalling)
+        if (player == null || player.IsFalling || player.IsAirborne) // 점프 중에는 떨어지지 않는다
         {
             return;
         }

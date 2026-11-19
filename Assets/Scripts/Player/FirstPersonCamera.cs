@@ -63,7 +63,8 @@ public class FirstPersonCamera : MonoBehaviour
         bobPhase += moving * bobPerUnit * Time.deltaTime;
         float strength = Mathf.Clamp01(moving / 2f);
         float offset = Mathf.Sin(bobPhase) * bobAmount * strength;
-        transform.localPosition = basePosition + new Vector3(0f, 0f, -offset); // -Z 가 위
+        float jump = player != null ? player.JumpOffset : 0f; // 점프하면 눈높이가 올라간다
+        transform.localPosition = basePosition + new Vector3(0f, 0f, -offset - jump); // -Z 가 위
     }
 
     // 자동으로 걸어갈 때(방 전환) 걷는 방향으로 고개를 천천히 돌린다

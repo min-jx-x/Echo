@@ -12,6 +12,12 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
     public float holdTime = 0f;
     public Color activeColor = new Color(0.4f, 1f, 0.55f);
 
+    // 위치 알림: 작동 전에는 일정 간격으로 스스로 희미하게 깜빡이고 낮게 삑 울린다 (처음 보는 사람이 센서를 찾을 수 있게)
+    public float beaconInterval = 2.5f;
+    public AudioClip beaconClip;
+    private float nextBeaconTime;
+    private EchoRevealable revealable;
+
     private bool activated;
     private float closeTime;
     private Color idleColor;
@@ -21,6 +27,29 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
     {
         tint = GetComponent<Tint>();
         if (tint != null) idleColor = tint.Color;
+        nextBeaconTime = Time.time + 1f;
+    }
+
+    private void Start()
+    {
+        revealable = GetComponent<EchoRevealable>(); // 빌더가 마지막에 붙이므로 Awake 가 아니라 Start 에서 찾는다
+    }
+
+    private void Beacon()
+    {
+        if (activated || Time.time < nextBeaconTime)
+        {
+            return;
+        }
+        nextBeaconTime = Time.time + beaconInterval;
+        if (revealable != null)
+        {
+            revealable.Reveal(transform.position, idleColor, 1f, 1.2f, 0.45f); // 희미하게 (세기 45%)
+        }
+        if (beaconClip != null)
+        {
+            AudioSource.PlayClipAtPoint(beaconClip, transform.position, 0.5f);
+        }
     }
 
     public void OnSoundHit(SoundHit hit)
@@ -50,6 +79,7 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
 
     private void Update()
     {
+        Beacon();
         if (!activated || holdTime <= 0f || Time.time < closeTime)
         {
             return;

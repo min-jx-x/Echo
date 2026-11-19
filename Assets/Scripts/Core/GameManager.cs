@@ -17,6 +17,8 @@ public class GameManager : MonoBehaviour
     public RoomTransition transition; // 클리어 후 다음 방으로 이어지는 연출 (있으면 Enter 없이 자동으로 넘어간다)
     public int requiredArrivals = 2;  // 출구에 도착해야 하는 플레이어 수 (세계가 하나면 1)
     public int fragmentsRequired = 0; // 이 스테이지에서 모아야 하는 데이터 조각 수
+    public AudioClip pickupClip;      // 데이터 조각 회수 소리 (AI 효과음)
+    public AudioClip clearClip;       // 스테이지 클리어: 출구 문이 열리는 소리 (AI 효과음)
 
     private int fragmentsCollected;
 
@@ -165,6 +167,7 @@ public class GameManager : MonoBehaviour
     public void CollectFragment(string label)
     {
         fragmentsCollected++;
+        Sfx.Play(pickupClip);
         ShowNotice("[DATA] 복구됨  ·  " + label, new Color(0.45f, 1f, 0.6f));
         if (GlitchOverlay.instance != null)
         {
@@ -187,6 +190,7 @@ public class GameManager : MonoBehaviour
     private void StageClear()
     {
         isCleared = true;
+        Sfx.Play(clearClip);
 
         // 방 연출이 있으면 문이 열리며 다음 방으로 이어진다
         if (transition != null)

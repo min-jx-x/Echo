@@ -4,6 +4,7 @@ using UnityEngine;
 // LinkedDoor 와 달리 짝이 없다 (한 번 열리면 계속 열려 있다)
 public class SafeGate : MonoBehaviour
 {
+    public AudioClip moveClip;      // 문이 움직이는 소리 (AI 효과음)
     private Collider2D gateCollider;
     private HeightAnimator gateHeight;
 
@@ -17,6 +18,7 @@ public class SafeGate : MonoBehaviour
     {
         gateCollider.enabled = false;
         gateHeight.SetRaised(false, false);
+        if (moveClip != null) AudioSource.PlayClipAtPoint(moveClip, transform.position);
     }
 
     // 다시 닫기 (시간제한 센서가 사용)
@@ -24,5 +26,6 @@ public class SafeGate : MonoBehaviour
     {
         gateCollider.enabled = true;
         gateHeight.SetRaised(true, false);
+        if (moveClip != null) AudioSource.PlayClipAtPoint(moveClip, transform.position);
     }
 }

@@ -9,6 +9,7 @@ public class SoundReflector : MonoBehaviour, IInteractable
     public float angle = 135f;      // 지금 각도 (바닥 평면 위에서, 도 단위)
     public float step = 45f;        // E 한 번에 돌아가는 각도
     public float turnSpeed = 360f;  // 돌아가는 애니메이션 속도 (초당 각도)
+    public AudioClip turnClip;      // 돌리는 소리 (AI 효과음)
 
     private float shownAngle;       // 화면에 보이는 각도 (목표 각도까지 부드럽게 따라간다)
 
@@ -21,6 +22,7 @@ public class SoundReflector : MonoBehaviour, IInteractable
     public void Interact(PlayerController player)
     {
         angle = Mathf.Repeat(angle + step, 180f); // 판은 앞뒤가 같으므로 180도마다 같은 모양
+        if (turnClip != null) AudioSource.PlayClipAtPoint(turnClip, transform.position);
     }
 
     private void Update()

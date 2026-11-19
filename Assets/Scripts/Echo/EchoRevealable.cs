@@ -20,6 +20,12 @@ public class EchoRevealable : MonoBehaviour
     public float gridIntensity = 0.45f;
     public float featureAngle = 35f;  // 3D 모델에서 이 각도보다 크게 꺾이는 모서리만 선으로 그린다
 
+    // 파도처럼 보이게: 소리가 닿는 순간 밝게 번쩍했다가 pulseTime 만에 빠르게 어두워지고,
+    // 그 뒤에는 afterglow 비율의 희미한 잔상만 남았다가 서서히 사라진다
+    // → 밝은 띠가 파동의 앞부분을 따라 퍼져 나가고, 지나간 자리는 희미하게 기억된다
+    public float pulseTime = 0.3f;
+    public float afterglow = 0.15f;
+
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     private static readonly Dictionary<Mesh, Mesh> edgeMeshCache = new Dictionary<Mesh, Mesh>(); // 같은 모델은 한 번만 계산
 
@@ -29,6 +35,8 @@ public class EchoRevealable : MonoBehaviour
     private LineRenderer[] grids;     // 벽 조각의 가로 격자선 (없으면 null)
     private float[] levels;           // 조각별 밝기 (1 = 막 소리가 닿음, 0 = 사라짐)
     private float[] durations;
+    private float[] ages;             // 조각별로 마지막으로 소리가 닿은 뒤 지난 시간
+    private float[] peaks;            // 조각별 최대 밝기 (튕겨 돌아온 소리는 약하게 닿는다)
     private Color[] colors;
     private MaterialPropertyBlock block;
 
@@ -41,6 +49,8 @@ public class EchoRevealable : MonoBehaviour
         grids = new LineRenderer[parts.Length];
         levels = new float[parts.Length];
         durations = new float[parts.Length];
+        ages = new float[parts.Length];
+        peaks = new float[parts.Length];
         colors = new Color[parts.Length];
 
         for (int i = 0; i < parts.Length; i++)
@@ -178,7 +188,9 @@ public class EchoRevealable : MonoBehaviour
     }
 
     // point 에서 radius 안에 있는 조각의 윤곽선을 color 로 켜고, duration 동안 서서히 사라지게 한다
-    public void Reveal(Vector2 point, Color color, float radius, float duration)
+    // strength: 닿는 세기 (1 = 처음 퍼져 나가는 소리, 튕겨 돌아온 소리는 더 약하게)
+    //  지금 이미 그보다 밝게 빛나고 있는 조각은 건드리지 않는다 → 약한 반사음이 밝은 파도를 덮어쓰지 않는다
+    public void Reveal(Vector2 point, Color color, float radius, float duration, float strength = 1f)
     {
         for (int i = 0; i < parts.Length; i++)
         {
@@ -197,11 +209,18 @@ public class EchoRevealable : MonoBehaviour
                 continue;
             }
 
+            if (levels[i] > 0f && Brightness(i) >= strength)
+            {
+                continue;
+            }
+
             if (!isModel[i])
             {
                 SetBoxEdges((LineRenderer)outlines[i], parts[i].transform); // 높이가 변하거나 도는 물체도 있으니 켤 때마다 다시 잡는다
             }
             levels[i] = 1f;
+            ages[i] = 0f;
+            peaks[i] = strength;
             durations[i] = Mathf.Max(0.1f, duration);
             colors[i] = color;
             outlines[i].enabled = true;
@@ -224,6 +243,7 @@ public class EchoRevealable : MonoBehaviour
             }
 
             levels[i] = Mathf.Max(0f, levels[i] - Time.deltaTime / durations[i]);
+            ages[i] += Time.deltaTime;
             if (levels[i] <= 0f)
             {
                 outlines[i].enabled = false;
@@ -236,10 +256,16 @@ public class EchoRevealable : MonoBehaviour
         }
     }
 
-    // 밝기를 제곱해서 쓴다: 처음엔 또렷하고 끝으로 갈수록 빨리 옅어지는 잔상 느낌
+    // 밝기 = 번쩍임(닿은 직후 빠르게 줄어듦) + 희미한 잔상(전체 시간 동안 서서히 줄어듦)
+    private float Brightness(int i)
+    {
+        float pulse = Mathf.Exp(-ages[i] / pulseTime);
+        return peaks[i] * (afterglow * levels[i] * levels[i] + (1f - afterglow) * pulse);
+    }
+
     private void ApplyLine(int i)
     {
-        float fade = levels[i] * levels[i];
+        float fade = Brightness(i);
         Color color = colors[i] * intensity;
         color.a = fade;
 
