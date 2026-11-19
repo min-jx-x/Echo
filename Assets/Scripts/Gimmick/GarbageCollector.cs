@@ -10,7 +10,7 @@ public class GarbageCollector : MonoBehaviour
     public float warnAfter = 5.5f;     // 이 시간만큼 조용하면 경고 시작
     public float deleteAfter = 9f;     // 이 시간만큼 조용하면 삭제
     public Text warningText;
-    public AudioClip warningClip;      // AI 로 만든 경고음 (없으면 임시 소리)
+    public AudioClip warningClip;      // AI 로 만든 경고음
 
     private float startTime;
     private float corruptTime = -999f;   // 가짜 코어를 밟은 시각
@@ -24,7 +24,7 @@ public class GarbageCollector : MonoBehaviour
         beep = gameObject.AddComponent<AudioSource>();
         beep.spatialBlend = 0f; // 머릿속에서 울리는 시스템 소리 (방향 없음)
         beep.playOnAwake = false;
-        beep.clip = warningClip != null ? warningClip : ProceduralAudio.Beep();
+        beep.clip = warningClip;
         SetWarning(false, 0f);
     }
 
@@ -55,7 +55,7 @@ public class GarbageCollector : MonoBehaviour
         warningText.text = "[GC] 참조되지 않는 객체 감지  ·  삭제까지 " + remain.ToString("0.0") + "초\n소리를 내서 존재를 알려라";
 
         // 남은 시간이 줄수록 경고음이 빨라진다
-        if (Time.time >= nextBeepTime)
+        if (Time.time >= nextBeepTime && beep.clip != null)
         {
             beep.Play();
             nextBeepTime = Time.time + Mathf.Lerp(0.6f, 0.15f, danger);

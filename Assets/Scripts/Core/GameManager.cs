@@ -27,7 +27,7 @@ public class GameManager : MonoBehaviour
     public bool isCleared { get; private set; } // 스테이지 클리어 여부
     public bool isGameOver { get; private set; } // 잡혀서 다시 시작을 기다리는 중인지
 
-    // 각 세계의 플레이어가 출구에 도착해 있는지 (0 = 내 세계, 1 = 평행세계)
+    // 플레이어가 출구에 도착해 있는지 (이 게임은 세계가 하나라 [0] 만 쓴다)
     private bool[] arrived = new bool[2];
 
     private void Awake()
@@ -126,7 +126,7 @@ public class GameManager : MonoBehaviour
         }
     }
 
-    // 귀신 등에게 잡혔을 때: 문구를 보여 주고 잠시 뒤 스테이지를 처음부터 다시 시작
+    // GC 에게 삭제되었을 때: 문구를 보여 주고 잠시 뒤 스테이지를 처음부터 다시 시작
     public void GameOver(string message)
     {
         if (isCleared || isGameOver)

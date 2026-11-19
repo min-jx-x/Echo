@@ -1,7 +1,7 @@
 using UnityEngine;
 
-// 금고 문. 평소에는 출구 앞을 막고 있다가 SafeLock 이 풀리면 바닥으로 내려간다
-// LinkedDoor 와 달리 짝이 없다 (한 번 열리면 계속 열려 있다)
+// 노란 문: 평소에는 길을 막고 있다가 센서(SoundSensor)나 스위치(WiredSwitch)가 열면 바닥으로 내려간다
+// 시간 제한 센서는 Close() 로 다시 닫는다
 public class SafeGate : MonoBehaviour
 {
     public AudioClip moveClip;      // 문이 움직이는 소리 (AI 효과음)

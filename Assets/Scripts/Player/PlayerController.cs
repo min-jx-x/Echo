@@ -2,25 +2,18 @@ using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// 플레이어 이동과 상호작용을 담당
-// 두 세계에 한 명씩 존재하며, isControlled가 true인 쪽만 입력을 받는다
+// 플레이어 이동, 손뼉, 점프, 상호작용을 담당 (1인칭)
+// isControlled 가 true 일 때만 입력을 받는다 (방 전환 연출 중에는 꺼진다)
 public class PlayerController : MonoBehaviour
 {
-    public int worldIndex;             // 0 = 내 세계, 1 = 평행세계
+    public int worldIndex;             // 출구 판정용 세계 번호 (이 게임은 0 하나)
     public float speed = 2.4f;         // 이동 속력 (사람이 걷는 느낌)
     public float acceleration = 12f;   // 출발·멈춤이 부드러워지는 정도 (클수록 즉각적)
     public float interactRange = 1.6f; // 상호작용 가능한 거리
     public FirstPersonCamera view;     // 1인칭 시점 (바라보는 방향 기준으로 이동·상호작용)
     public bool isControlled;          // 현재 조작 중인 플레이어인지
-    public bool mirrorX;               // 거울 이동: 좌우 입력을 반대로 받는다 (PlayerSwitcher 가 정한다)
-    public PlayerController counterpart; // 반대편 세계의 나 (추락 충격을 전달할 대상)
-    public EchoSystem echo;              // 이 세계의 에코 시스템 (없으면 Space 로 소리를 낼 수 없다)
-    public EchoSystem resonanceEcho;     // 내 세계 전용: Space 를 누르면 평행세계의 같은 위치에 공명을 보낸다
-    public Vector3 resonanceOffset;      // 내 세계 → 평행세계 좌표 차이
+    public EchoSystem echo;              // 에코 시스템 (손뼉, 발소리, 굳히기, 주파수)
     public float footstepInterval = 1.0f; // 이만큼 걸을 때마다 발소리 에코가 난다 (한 걸음)
-
-    public float knockbackSpeed = 6f;     // 충격으로 밀려나는 속력
-    public float knockbackTime = 0.3f;    // 밀려나는 시간 (속력 x 시간 = 밀려나는 거리)
 
     // 작은 점프 (Space): 굳힌 소리 발판 사이 틈이나 발판 끝에서 살짝 넘어가는 용도
     // 진짜 높이가 있는 게 아니라 "잠깐 바닥에 안 닿는 상태"다 → 그동안은 구덩이에 떨어지지 않는다
@@ -34,10 +27,7 @@ public class PlayerController : MonoBehaviour
     public float JumpOffset { get; private set; } // 지금 눈높이가 올라간 정도 (FirstPersonCamera 가 읽는다)
 
     private Rigidbody2D playerRigidbody;
-    private Tint playerTint;
     private Vector2 spawnPosition;     // 시작 위치 (떨어지면 여기로 돌아온다)
-    private Vector2 knockbackVelocity;
-    private float knockbackTimer;
     private float footstepDistance;    // 마지막 발소리 이후 걸은 거리
     private float jumpTime;            // 점프한 뒤 지난 시간
     private float nextJumpTime;
@@ -45,7 +35,6 @@ public class PlayerController : MonoBehaviour
     private void Awake()
     {
         playerRigidbody = GetComponent<Rigidbody2D>();
-        playerTint = GetComponent<Tint>();
 
         // 가만히 서 있어도 물리 검사(구덩이 트리거)가 계속 일어나도록 잠들지 않게 한다
         playerRigidbody.sleepMode = RigidbodySleepMode2D.NeverSleep;
@@ -60,14 +49,6 @@ public class PlayerController : MonoBehaviour
         if (IsFalling)
         {
             playerRigidbody.linearVelocity = Vector2.zero;
-            return;
-        }
-
-        // 충격으로 밀려나는 중에는 조작 여부와 상관없이 밀려난다
-        if (knockbackTimer > 0f)
-        {
-            knockbackTimer -= Time.deltaTime;
-            playerRigidbody.linearVelocity = knockbackVelocity;
             return;
         }
 
@@ -93,12 +74,6 @@ public class PlayerController : MonoBehaviour
             Vector2 forward = view.Forward2D;
             Vector2 right = new Vector2(forward.y, -forward.x);
             direction = forward * input.y + right * input.x;
-        }
-
-        // 거울 이동 중인 평행세계의 나는 좌우가 반대로 움직인다
-        if (mirrorX)
-        {
-            direction.x = -direction.x;
         }
 
         // 대각선 이동이 더 빨라지지 않도록 정규화(크기 1)한 뒤 속력을 곱한다
@@ -135,19 +110,9 @@ public class PlayerController : MonoBehaviour
 
         // 왼쪽 클릭: 손뼉 (소리를 내서 에코로 주변을 파악한다). Space 는 점프로 바뀌었다
         bool clap = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked;
-        if (clap)
+        if (clap && echo != null)
         {
-            if (echo != null)
-            {
-                echo.TryEmitFromPlayer(transform.position);
-            }
-            else if (resonanceEcho != null && resonanceEcho.TryEmitResonance(transform.position + resonanceOffset))
-            {
-                if (GameManager.instance != null)
-                {
-                    GameManager.instance.ShowNotice("평행세계에 울림이 전해졌다");
-                }
-            }
+            echo.TryEmitFromPlayer(transform.position);
         }
 
         // 마우스 오른쪽: 퍼지고 있는 손뼉 소리를 굳혀 발판으로 만든다 (음파 동결)
@@ -165,16 +130,6 @@ public class PlayerController : MonoBehaviour
         if (echo != null && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked)
         {
             echo.TryFreeze();
-        }
-
-        // Q 키: 가까이 있는 숫자 다이얼을 한 칸 내린다
-        if (keyboard.qKey.wasPressedThisFrame)
-        {
-            DigitDial dial = FindNearest<DigitDial>();
-            if (dial != null)
-            {
-                dial.Decrease();
-            }
         }
     }
 
@@ -207,7 +162,7 @@ public class PlayerController : MonoBehaviour
         }
     }
 
-    // 구덩이(Pit)가 호출: 떨어져서 시작점으로 돌아가고, 반대편의 나에게 충격을 전달한다
+    // 구덩이(Pit)가 호출: 떨어져서 시작점으로 돌아간다
     public void Fall()
     {
         if (IsFalling)
@@ -215,14 +170,9 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
-        if (counterpart != null)
-        {
-            counterpart.KnockBack();
-        }
-
         if (GameManager.instance != null)
         {
-            GameManager.instance.ShowNotice(counterpart != null ? "추락! 충격이 반대편 세계로 전해졌다" : "추락!");
+            GameManager.instance.ShowNotice("추락!");
         }
 
         if (echo != null)
@@ -253,35 +203,8 @@ public class PlayerController : MonoBehaviour
         IsFalling = false;
     }
 
-    // 반대편 세계의 내가 떨어졌을 때: 시작점 쪽으로 잠깐 밀려나고 빨갛게 깜빡인다
-    // (발판 위에 서 있었다면 밀려 내려와서, 발판이 만들던 다리가 사라질 수 있다)
-    public void KnockBack()
-    {
-        if (IsFalling)
-        {
-            return;
-        }
-
-        Vector2 toSpawn = spawnPosition - playerRigidbody.position;
-        knockbackVelocity = toSpawn.magnitude > 0.1f ? toSpawn.normalized * knockbackSpeed : Vector2.zero;
-        knockbackTimer = knockbackTime;
-        StartCoroutine(FlashRoutine());
-    }
-
-    private IEnumerator FlashRoutine()
-    {
-        Color original = playerTint.Color;
-        for (int i = 0; i < 3; i++)
-        {
-            playerTint.Color = new Color(1f, 0.3f, 0.3f, original.a);
-            yield return new WaitForSeconds(0.08f);
-            playerTint.Color = original;
-            yield return new WaitForSeconds(0.08f);
-        }
-    }
-
     // 상호작용 범위 안에서 T 컴포넌트를 가진 가장 가까운 물체를 찾는다 (없으면 null)
-    // T 에는 인터페이스(IInteractable)나 클래스(DigitDial) 모두 올 수 있다
+    // T 에는 인터페이스(IInteractable)나 클래스 모두 올 수 있다
     private T FindNearest<T>() where T : class
     {
         Collider2D[] colliders = Physics2D.OverlapCircleAll(transform.position, interactRange);

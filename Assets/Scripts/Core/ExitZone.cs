@@ -4,7 +4,7 @@ using UnityEngine;
 // 같은 세계의 플레이어가 들어오거나 나가면 게임 매니저에게 알린다
 public class ExitZone : MonoBehaviour
 {
-    public int worldIndex; // 0 = 내 세계, 1 = 평행세계
+    public int worldIndex; // 세계 번호 (이 게임은 0 하나)
 
     private void OnTriggerEnter2D(Collider2D other)
     {

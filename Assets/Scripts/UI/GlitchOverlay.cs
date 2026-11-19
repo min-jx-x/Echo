@@ -6,7 +6,7 @@ using UnityEngine.UI;
 //  - 픽셀 깨짐: 작은 사각 블록들이 여기저기 튄다
 //  - 화면 끊김: 카메라 화면이 위아래로 아주 조금 튀었다 돌아온다
 // - 평소에는 아주 드물게
-// - 귀신이 가까울수록 자주 (Ghost 가 dangerLevel 을 올린다)
+// - 위험할수록 자주 (GC 경고, 컷신이 dangerLevel 을 올린다)
 // - 게임 오버, 시스템 문구 같은 순간에는 Burst() 로 직접 크게 일으킨다
 public class GlitchOverlay : MonoBehaviour
 {
@@ -21,7 +21,7 @@ public class GlitchOverlay : MonoBehaviour
 
     public bool burstOnStart;             // 씬이 시작될 때 한 번 번쩍일지 (스테이지에 "로딩"되는 느낌)
 
-    [HideInInspector] public float dangerLevel; // 0 ~ 1, 귀신이 정한다
+    [HideInInspector] public float dangerLevel; // 0 ~ 1, GC 경고와 컷신이 정한다
 
     private static readonly Color[] GlitchColors =
     {

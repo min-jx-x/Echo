@@ -3,7 +3,7 @@ using UnityEngine.UI;
 
 // 스테이지가 시작될 때 화면 가운데에 잠깐 떠오르는 한 줄 독백
 // holdTime 동안 보였다가 fadeTime 동안 서서히 사라진다 (조작은 막지 않는다)
-// eerie(서늘함)가 켜져 있으면: 글자가 가끔 깨지고(글리치), 떨리고, 깜빡인다 → 귀신이 나오는 스테이지용
+// eerie(서늘함)가 켜져 있으면: 글자가 가끔 깨지고(글리치), 떨리고, 깜빡인다 → GC 가 나오는 마지막 스테이지용
 public class StageMonologue : MonoBehaviour
 {
     public Text monologueText;

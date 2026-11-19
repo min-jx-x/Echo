@@ -53,12 +53,6 @@ public class RoomTransition : MonoBehaviour
     {
         yield return new WaitForSeconds(0.4f);
 
-        // 반전 연결 조명이 밝기를 다시 올리지 않도록 멈춘다
-        foreach (LinkedLight linkedLight in FindObjectsByType<LinkedLight>(FindObjectsSortMode.None))
-        {
-            linkedLight.enabled = false;
-        }
-
         // 출구 문이 열리고, 다음 방이 "로딩"된다 (짧은 글리치)
         foreach (HeightAnimator door in exitDoors)
         {

@@ -7,7 +7,7 @@ using UnityEngine;
 [RequireComponent(typeof(AudioSource))]
 public class SoundCore : MonoBehaviour
 {
-    public AudioClip humClip;          // AI 로 만든 웅웅 소리 (반복). 없으면 코드로 만든 임시 소리 (삑 소리 포함)
+    public AudioClip humClip;          // AI 로 만든 웅웅 소리 (반복)
     public AudioClip pingClip;         // AI 로 만든 "삑" 한 번. 박자는 코드가 맞춘다 (방향을 알아듣는 핵심)
     public float pingInterval = 0.5f;  // (예전 방식) 삑 간격
     public float cycle = 1.1f;         // 선율 한 번이 반복되는 주기
@@ -23,8 +23,6 @@ public class SoundCore : MonoBehaviour
     public bool corrupted;             // 가짜 코어: 지직거리는 소리
 
     private static readonly List<SoundCore> cores = new List<SoundCore>();
-    private static AudioClip fallbackClip;
-    private static AudioClip corruptFallbackClip;
 
     private AudioSource source;
     private AudioSource pingSource;    // 삑 소리 전용 (웅웅 소리와 같은 3D 설정)
@@ -33,16 +31,6 @@ public class SoundCore : MonoBehaviour
 
     private void Awake()
     {
-        if (humClip == null && corrupted)
-        {
-            if (corruptFallbackClip == null) corruptFallbackClip = ProceduralAudio.CorruptHum();
-            humClip = corruptFallbackClip;
-        }
-        if (humClip == null)
-        {
-            if (fallbackClip == null) fallbackClip = ProceduralAudio.CoreHum();
-            humClip = fallbackClip;
-        }
 
         source = GetComponent<AudioSource>();
         source.clip = humClip;

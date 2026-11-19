@@ -90,10 +90,8 @@ public static class StageBuilder
     // ---------- 에셋 경로 ----------
     private const string MaterialFolder = "Assets/Materials/Generated/";
     private const string LitMaterialPath = MaterialFolder + "BaseLit.mat";
-    private const string EchoMaterialPath = MaterialFolder + "EchoDot.mat";
     private const string GlowMaterialPath = MaterialFolder + "EchoGlow.mat";
     private const string BloomProfilePath = "Assets/Settings/StageVolume.asset";
-    private const string ParticleMaterialPath = "Packages/com.unity.render-pipelines.universal/Runtime/Materials/ParticlesUnlit.mat";
 
     private static Material litMaterial;
 
@@ -1093,16 +1091,6 @@ public static class StageBuilder
         return null;
     }
 
-    // 스위치: 작은 받침대. 소리가 닿으면 그 색으로 드러난다
-    private static void AddSwitch(World world, Vector2 localPosition, Color color, LinkedObject target)
-    {
-        GameObject switchObject = CreateBox(world.root, "Link Switch", localPosition, new Vector2(0.6f, 0.6f), color, 0.6f);
-        BoxCollider2D switchCollider = switchObject.AddComponent<BoxCollider2D>();
-        switchCollider.isTrigger = true;
-        LinkSwitch linkSwitch = switchObject.AddComponent<LinkSwitch>();
-        linkSwitch.target = target;
-    }
-
     // 플레이어: 2D 판정(리지드바디, 콜라이더)은 루트에, 눈 위치에 1인칭 카메라
     private static void AddPlayer(Stage stage, Vector2 localPosition)
     {
@@ -1501,66 +1489,17 @@ public static class StageBuilder
     // 미리보기: 장치들의 "처음 상태"를 겉모습에 반영한 뒤, 판정·동작 컴포넌트를 모두 지운다
     private static void StripToVisual(GameObject root)
     {
-        // 1) 처음 상태를 겉모습으로 (실행 중에 Start 에서 정해지는 것들)
-        foreach (LinkedDoor door in root.GetComponentsInChildren<LinkedDoor>(true))
-        {
-            if (door.startOn)
-            {
-                SetVisualHeight(door.transform, 0.03f);
-            }
-        }
-        foreach (ShadowGate gate in root.GetComponentsInChildren<ShadowGate>(true))
-        {
-            if (gate.worldLight != null && !gate.worldLight.startOn)
-            {
-                SetVisualHeight(gate.transform, 0.03f);
-            }
-        }
+        // 1) 처음 상태를 겉모습으로: 입구 문은 앞 방에서 들어가는 길이므로 열려 있다
         foreach (EntranceDoor entrance in root.GetComponentsInChildren<EntranceDoor>(true))
         {
-            SetVisualHeight(entrance.transform, 0.03f); // 앞 방에서 들어가는 길이므로 열려 있다
-        }
-        foreach (LinkedBridge bridge in root.GetComponentsInChildren<LinkedBridge>(true))
-        {
-            if (!bridge.startOn)
-            {
-                SetRenderersEnabled(bridge.gameObject, false);
-            }
-        }
-        foreach (LinkedPanel panel in root.GetComponentsInChildren<LinkedPanel>(true))
-        {
-            if (panel.label != null)
-            {
-                panel.label.text = panel.startOn ? panel.shownText : panel.hiddenText;
-            }
-        }
-        foreach (Ghost ghost in root.GetComponentsInChildren<Ghost>(true))
-        {
-            SetRenderersEnabled(ghost.gameObject, false);
-        }
-        foreach (LinkSwitch linkSwitch in root.GetComponentsInChildren<LinkSwitch>(true))
-        {
-            if (linkSwitch.target != null && !linkSwitch.target.startOn)
-            {
-                Tint tint = linkSwitch.GetComponent<Tint>();
-                tint.Color = tint.Color * 0.4f + new Color(0f, 0f, 0f, 0.6f);
-            }
-        }
-        foreach (PressurePlate plate in root.GetComponentsInChildren<PressurePlate>(true))
-        {
-            Tint tint = plate.GetComponent<Tint>();
-            tint.Color = tint.Color * 0.45f + new Color(0f, 0f, 0f, 0.55f);
+            SetVisualHeight(entrance.transform, 0.03f);
         }
 
-        // 2) 통째로 지울 오브젝트: 카메라, 에코 파티클, 앞 방 벽과 겹치는 장식 벽
+        // 2) 통째로 지울 오브젝트: 카메라, 앞 방 벽과 겹치는 장식 벽
         List<GameObject> removeObjects = new List<GameObject>();
         foreach (Camera camera in root.GetComponentsInChildren<Camera>(true))
         {
             removeObjects.Add(camera.gameObject);
-        }
-        foreach (ParticleSystem particles in root.GetComponentsInChildren<ParticleSystem>(true))
-        {
-            removeObjects.Add(particles.gameObject);
         }
         foreach (Transform child in root.GetComponentsInChildren<Transform>(true))
         {
@@ -1614,14 +1553,6 @@ public static class StageBuilder
         visual.localPosition = new Vector3(visual.localPosition.x, visual.localPosition.y, -height / 2f);
     }
 
-    private static void SetRenderersEnabled(GameObject target, bool enabled)
-    {
-        foreach (Renderer targetRenderer in target.GetComponentsInChildren<Renderer>(true))
-        {
-            targetRenderer.enabled = enabled;
-        }
-    }
-
     // 방을 가로지르는 벽을 만들되, doorX 위치에 문 하나 크기의 틈을 남긴다
     private static void AddDivider(World world, float y, float doorX)
     {
@@ -1660,42 +1591,11 @@ public static class StageBuilder
         return glow;
     }
 
-    // 에코 시스템: 음파의 점을 그리는 파티클 시스템 + EchoSystem 스크립트
+    // 에코 시스템 오브젝트 (EchoSystem 스크립트)
     private static EchoSystem AddEchoSystem(World world)
     {
         GameObject echoObject = new GameObject("Echo System");
         echoObject.transform.SetParent(world.root, false);
-
-        ParticleSystem particles = echoObject.AddComponent<ParticleSystem>();
-        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-
-        ParticleSystem.MainModule main = particles.main;
-        main.loop = true;
-        main.playOnAwake = true;            // 계속 재생 상태로 두고, 점은 코드에서 직접 찍는다
-        main.startSpeed = 0f;
-        main.startLifetime = 1f;
-        main.startSize = 0.1f;
-        main.gravityModifier = 0f;
-        main.maxParticles = 10000;
-        main.simulationSpace = ParticleSystemSimulationSpace.World;
-
-        ParticleSystem.EmissionModule emission = particles.emission;
-        emission.enabled = false;           // 자동으로는 아무것도 뿜지 않는다
-        ParticleSystem.ShapeModule shape = particles.shape;
-        shape.enabled = false;
-
-        // 시간이 지나면 점이 서서히 투명해진다
-        ParticleSystem.ColorOverLifetimeModule fade = particles.colorOverLifetime;
-        fade.enabled = true;
-        Gradient gradient = new Gradient();
-        gradient.SetKeys(
-            new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
-            new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
-        fade.color = new ParticleSystem.MinMaxGradient(gradient);
-
-        ParticleSystemRenderer particleRenderer = echoObject.GetComponent<ParticleSystemRenderer>();
-        particleRenderer.sharedMaterial = GetEchoMaterial(); // 조명 영향 없음 + 밝게 빛나서 Bloom 으로 번진다
-
         return echoObject.AddComponent<EchoSystem>();
     }
 
@@ -1719,24 +1619,6 @@ public static class StageBuilder
         material.SetFloat("_SpecularHighlights", 0f);
         material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
         EditorUtility.SetDirty(material);
-        return material;
-    }
-
-    // 에코 점 머티리얼: URP 기본 파티클(조명 영향 없음)을 복사해서 색을 1보다 밝게(HDR) 올린다 → Bloom 으로 번진다
-    private static Material GetEchoMaterial()
-    {
-        Material material = AssetDatabase.LoadAssetAtPath<Material>(EchoMaterialPath);
-        if (material != null)
-        {
-            return material;
-        }
-
-        Directory.CreateDirectory(MaterialFolder);
-        AssetDatabase.CopyAsset(ParticleMaterialPath, EchoMaterialPath);
-        material = AssetDatabase.LoadAssetAtPath<Material>(EchoMaterialPath);
-        material.SetColor("_BaseColor", new Color(3f, 3f, 3f, 1f));
-        EditorUtility.SetDirty(material);
-        AssetDatabase.SaveAssets();
         return material;
     }
 
@@ -1804,7 +1686,7 @@ public static class StageBuilder
         pitObject.AddComponent<Pit>();
     }
 
-    // 금고 문 (출구 앞을 막는다. SafeLock 이 열어 준다)
+    // 노란 문 (출구 앞을 막는다. 센서·스위치가 열어 준다)
     private static SafeGate AddSafeGate(World world, Vector2 localPosition)
     {
         GameObject gateObject = CreateRisingBox(world.root, "Safe Gate", localPosition, new Vector2(DoorWidth, 0.5f), Yellow);
@@ -1812,34 +1694,6 @@ public static class StageBuilder
         SafeGate gate = gateObject.AddComponent<SafeGate>();
         gate.moveClip = LoadClip("door_open"); // 출구 문과 같은 문 소리
         return gate;
-    }
-
-    // 숫자 다이얼 한 칸 (E 로 0~9 순환)
-    private static DigitDial AddDial(World world, Vector2 localPosition, int correctDigit)
-    {
-        Vector2 size = new Vector2(1f, 1.3f);
-        GameObject dialObject = CreateBox(world.root, "Digit Dial", localPosition, size, new Color(0.22f, 0.27f, 0.38f), 0.3f);
-        BoxCollider2D dialCollider = dialObject.AddComponent<BoxCollider2D>();
-        dialCollider.isTrigger = true;
-
-        DigitDial dial = dialObject.AddComponent<DigitDial>();
-        dial.correctDigit = correctDigit;
-        dial.digitText = AddWorldText(world.root, "Dial Text", "0", localPosition, size, 90, Color.white, 0.31f);
-        return dial;
-    }
-
-    // 힌트 패널 (반전 연결 대상). secret 은 "1234" 처럼 붙여 쓰고, 화면에는 "1 2 3 4" 로 보인다
-    private static LinkedPanel AddHintPanel(World world, Vector2 localPosition, string secret, bool startsOn)
-    {
-        Vector2 size = new Vector2(6f, 1.4f);
-        GameObject panelObject = CreateBox(world.root, "Hint Panel", localPosition, size, new Color(0.08f, 0.10f, 0.16f), 0.15f);
-
-        LinkedPanel panel = panelObject.AddComponent<LinkedPanel>();
-        panel.startOn = startsOn;
-        panel.shownText = string.Join(" ", secret.Select(c => c.ToString()).ToArray());
-        panel.hiddenText = "?  ?  ?  ?";
-        panel.label = AddWorldText(world.root, "Hint Text", panel.hiddenText, localPosition, size, 100, Yellow, 0.16f);
-        return panel;
     }
 
     // 월드 공간에 놓이는 글자 (캔버스 크기 100픽셀 = 1유닛). lift 만큼 바닥 위(카메라 쪽)에 띄운다
@@ -2001,21 +1855,5 @@ public static class StageBuilder
         EditorBuildSettings.scenes = scenes.ToArray();
     }
 
-    // 반전 문: 닫히면 솟아오르고 열리면 바닥으로 내려간다
-    private static LinkedDoor AddDoor(World world, Vector2 localPosition, Color color, bool startsOpen)
-    {
-        GameObject doorObject = CreateRisingBox(world.root, "Linked Door", localPosition, new Vector2(DoorWidth, 0.5f), color);
-        doorObject.AddComponent<BoxCollider2D>();
-        LinkedDoor door = doorObject.AddComponent<LinkedDoor>();
-        door.startOn = startsOpen;
-        return door;
-    }
 
-
-    // 두 물체를 서로의 짝으로 연결 (반전 연결)
-    private static void Pair(LinkedObject a, LinkedObject b)
-    {
-        a.pair = b;
-        b.pair = a;
-    }
 }
