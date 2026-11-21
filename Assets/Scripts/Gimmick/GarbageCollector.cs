@@ -54,6 +54,7 @@ public class GarbageCollector : MonoBehaviour
         beep.spatialBlend = 0f; // 머릿속에서 울리는 시스템 소리 (방향 없음)
         beep.playOnAwake = false;
         beep.clip = warningClip;
+        beep.volume = 0.45;
         player = FindAnyObjectByType<PlayerController>();
         revealables = FindObjectsByType<EchoRevealable>(FindObjectsSortMode.None);
         remainingGarbage.AddRange(garbage);
@@ -151,7 +152,7 @@ public class GarbageCollector : MonoBehaviour
         bool referenced = Time.time - echo.LastClapTime <= referenceWindow;
         string state = referenced ? "<color=#7dff9a>참조 중</color>" : "<color=#ff6b6b>참조 없음</color>";
         SetWarning(!playerChecked, playerChecked ? 0f : danger, "[GC] " + state);
-        if (!playerChecked) Beep(Mathf.Lerp(0.5f, 0.12f, danger));
+        if (!playerChecked) Beep(Mathf.Lerp(0.6f, 0.3f, danger)); // 너무 빠르게 연타하지 않게 (귀가 아프다는 피드백)
 
         // 스캔선 위치
         float[] heights = { -0.03f, -lineHeight * 0.5f, -lineHeight };
@@ -276,6 +277,6 @@ public class GarbageCollector : MonoBehaviour
             warningText.gameObject.SetActive(on);
             warningText.text = message;
         }
-        if (GlitchOverlay.instance != null) GlitchOverlay.instance.dangerLevel = danger;
+        Ambience.tension = danger; // 화면 지지직 대신 배경음이 커지는 것으로 긴장감 (정신없다는 피드백)
     }
 }

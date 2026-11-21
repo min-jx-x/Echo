@@ -98,7 +98,7 @@ public class FinalClear : MonoBehaviour
         }
 
         // 지나온 방이 처음 방부터 차례로 켜진다 (스테이지 0 → 1 → ... → 지금)
-        Say("지금까지 지나온 길.");
+        Say("");
         for (int i = 0; i < roomCenters.Length; i++)
         {
             if (echo != null) echo.Flash(roomCenters[i], 9f, white, 10f, 1f);

@@ -12,6 +12,8 @@ public class PlayerController : MonoBehaviour
     public float interactRange = 1.8f; // 상호작용 가능한 거리
     public FirstPersonCamera view;     // 1인칭 시점 (바라보는 방향 기준으로 이동·상호작용)
     public bool isControlled;          // 현재 조작 중인 플레이어인지
+    public AudioClip fallClip;         // 구덩이에 떨어질 때 "휘이익"
+    public AudioClip landClip;         // 점프 착지 "툭"
     public EchoSystem echo;              // 에코 시스템 (손뼉, 발소리, 굳히기, 주파수)
     public UnityEngine.UI.Text interactPrompt; // 장치 앞에서 "E  반사판 돌리기" 같은 안내
     public float footstepInterval = 1.0f; // 이만큼 걸을 때마다 발소리 에코가 난다 (한 걸음)
@@ -45,6 +47,10 @@ public class PlayerController : MonoBehaviour
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
+        if (PauseMenu.IsPaused)
+        {
+            return; // 일시정지 중: 손뼉, 점프 입력을 받지 않는다
+        }
 
         // 떨어지는 중에는 아무것도 못 한다
         if (IsFalling)
@@ -156,6 +162,7 @@ public class PlayerController : MonoBehaviour
             // 착지: 쿵 하는 발소리가 나서 내려선 자리 주변이 보인다. 착지한 곳이 구덩이면 Pit 이 떨어뜨린다
             IsAirborne = false;
             JumpOffset = 0f;
+            Sfx.Play(landClip, 0.6f);
             nextJumpTime = Time.time + jumpCooldown;
             if (echo != null)
             {
@@ -176,6 +183,8 @@ public class PlayerController : MonoBehaviour
         {
             GameManager.instance.ShowNotice("추락!");
         }
+        Sfx.Play(fallClip);
+        PlaytestLog.Fall();
 
         if (echo != null)
         {

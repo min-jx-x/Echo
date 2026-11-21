@@ -23,6 +23,7 @@ public class ControlsOverlay : MonoBehaviour
     {
         Keyboard keyboard = Keyboard.current;
         bool tabHeld = keyboard != null && keyboard.tabKey.isPressed;
+        if (keyboard != null && keyboard.tabKey.wasPressedThisFrame) PlaytestLog.Hint();
         if (tabHeld)
         {
             autoHideTime = 0f; // 직접 Tab 을 쓰기 시작하면 자동 표시는 그만

@@ -31,7 +31,7 @@ public class IntroCutscene : MonoBehaviour
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame))
+        if (keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame))
         {
             Leave(); // 건너뛰기
         }
@@ -61,6 +61,7 @@ public class IntroCutscene : MonoBehaviour
 
         // 3) 크래시: 화면이 빨개지고 조명이 깜빡인다
         if (crashClip != null) AudioSource.PlayClipAtPoint(crashClip, cam.transform.position);
+        MusicPlayer.Request(null, 0f, 0.25f); // 크래시: 타이틀 음악이 뚝 끊긴다
         if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.5f, 1f);
         screenBackground.color = new Color(0.35f, 0.02f, 0.04f);
         screenLight.color = new Color(1f, 0.25f, 0.25f);

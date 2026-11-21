@@ -18,6 +18,8 @@ public class FirstPersonCamera : MonoBehaviour
     public float bobPerUnit = 3.2f;     // 1만큼 걸을 때 흔들림이 진행되는 정도 (걸음 박자)
 
     public static FirstPersonCamera instance; // 어디서든 Shake 를 부를 수 있게
+    [HideInInspector] public float extraRoll;   // 연출용 기울기 (도)
+    [HideInInspector] public float extraHeight; // 연출용 추가 높이 (스테이지 0 시작: 위에서 떨어진다)
 
     private Vector3 basePosition;       // 원래 눈 위치
     private float shakeAmount;          // 화면 흔들림 세기 (도)
@@ -66,14 +68,14 @@ public class FirstPersonCamera : MonoBehaviour
     private void LateUpdate()
     {
         bool stopped = GameManager.instance != null && (GameManager.instance.isCleared || GameManager.instance.isGameOver);
-        bool canLook = player != null && player.isControlled && !stopped
+        bool canLook = player != null && player.isControlled && !stopped && !PauseMenu.IsPaused
             && Cursor.lockState == CursorLockMode.Locked && Mouse.current != null;
 
         if (canLook)
         {
             Vector2 delta = Mouse.current.delta.ReadValue();
-            yaw -= delta.x * sensitivity;   // 마우스 오른쪽 = 오른쪽으로 돈다 (위에서 볼 때 시계 방향 = 각도 감소)
-            pitch += delta.y * sensitivity; // 마우스 위 = 위를 본다
+            yaw -= delta.x * sensitivity * PauseMenu.SensitivityScale;   // 마우스 오른쪽 = 오른쪽으로 돈다 (위에서 볼 때 시계 방향 = 각도 감소)
+            pitch += delta.y * sensitivity * PauseMenu.SensitivityScale; // 마우스 위 = 위를 본다
             pitch = Mathf.Clamp(pitch, -maxPitch, maxPitch);
         }
 
@@ -89,7 +91,7 @@ public class FirstPersonCamera : MonoBehaviour
         float strength = Mathf.Clamp01(moving / 2f);
         float offset = Mathf.Sin(bobPhase) * bobAmount * strength;
         float jump = player != null ? player.JumpOffset : 0f; // 점프하면 눈높이가 올라간다
-        transform.localPosition = basePosition + new Vector3(0f, 0f, -offset - jump); // -Z 가 위
+        transform.localPosition = basePosition + new Vector3(0f, 0f, -offset - jump - extraHeight); // -Z 가 위
     }
 
     // 자동으로 걸어갈 때(방 전환) 걷는 방향으로 고개를 천천히 돌린다
@@ -110,6 +112,7 @@ public class FirstPersonCamera : MonoBehaviour
         float p = pitch * Mathf.Deg2Rad;
         Vector3 forward = new Vector3(Mathf.Cos(y) * Mathf.Cos(p), Mathf.Sin(y) * Mathf.Cos(p), -Mathf.Sin(p));
         transform.rotation = Quaternion.LookRotation(forward, Vector3.back); // 위쪽 = -Z
+        if (extraRoll != 0f) transform.rotation *= Quaternion.Euler(0f, 0f, extraRoll);
 
         // 흔들림: 남은 시간에 비례해 약해지는 무작위 회전
         if (shakeTime > 0f)

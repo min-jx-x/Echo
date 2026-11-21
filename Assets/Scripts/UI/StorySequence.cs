@@ -19,6 +19,10 @@ public class StorySequence : MonoBehaviour
     public Color normalColor = new Color(0.92f, 0.92f, 1f);
     public Color systemColor = new Color(0.35f, 1f, 0.6f); // "[" 로 시작하는 줄 = 시스템 메시지 (초록, 빠르게, 글리치)
 
+    public AudioClip typeClip;          // 글자가 찍힐 때 작은 타자 소리
+    public AudioClip nextClip;          // 다음 줄로 넘길 때 "삑"
+    private int lastTickChar;
+
     private int index = -1;
     private float shownChars;
     private bool playing;
@@ -64,7 +68,15 @@ public class StorySequence : MonoBehaviour
             // 시스템 메시지는 빠르게 찍힌다
             float speed = line.StartsWith("[") ? charsPerSecond * 2.5f : charsPerSecond;
             shownChars += speed * Time.deltaTime;
-            lineText.text = line.Substring(0, Mathf.Min(line.Length, (int)shownChars));
+            int shown = Mathf.Min(line.Length, (int)shownChars);
+            lineText.text = line.Substring(0, shown);
+            // 글자 2개마다 (시스템 메시지는 4개마다) 타자 소리, 공백은 건너뛴다
+            int step = line.StartsWith("[") ? 4 : 2;
+            if (shown - lastTickChar >= step && shown > 0 && line[shown - 1] != ' ')
+            {
+                lastTickChar = shown;
+                Sfx.Play(typeClip, 0.35f);
+            }
         }
 
         if (promptText != null)
@@ -83,9 +95,11 @@ public class StorySequence : MonoBehaviour
         {
             shownChars = line.Length;
             lineText.text = line;
+            Sfx.Play(nextClip, 0.35f);
         }
         else
         {
+            Sfx.Play(nextClip, 0.6f);
             NextLine();
         }
     }
@@ -104,6 +118,7 @@ public class StorySequence : MonoBehaviour
         }
 
         shownChars = 0f;
+        lastTickChar = 0;
         lineText.text = "";
 
         bool isSystem = lines[index].StartsWith("[");

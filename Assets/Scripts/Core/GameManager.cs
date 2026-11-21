@@ -20,6 +20,7 @@ public class GameManager : MonoBehaviour
     public int fragmentsRequired = 0; // 이 스테이지에서 모아야 하는 데이터 조각 수
     public AudioClip pickupClip;      // 데이터 조각 회수 소리 (AI 효과음)
     public AudioClip clearClip;       // 스테이지 클리어: 출구 문이 열리는 소리 (AI 효과음)
+    public AudioClip gameOverClip;    // GC 에게 삭제됨 (디지털 소리가 깨지며 꺼진다)
 
     private int fragmentsCollected;
 
@@ -55,6 +56,8 @@ public class GameManager : MonoBehaviour
         {
             noticeText.text = "";
         }
+
+        PlaytestLog.BeginStage(SceneManager.GetActiveScene().name);
 
         // 1인칭: 마우스 커서를 화면 가운데에 잠그고 숨긴다
         LockCursor(true);
@@ -114,17 +117,6 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        // Esc: 게임 종료 (실수로 누르는 것을 막기 위해 2초 안에 한 번 더 눌러야 한다)
-        if (keyboard.escapeKey.wasPressedThisFrame)
-        {
-            if (Time.unscaledTime - lastEscapeTime < 2f)
-            {
-                QuitGame();
-                return;
-            }
-            lastEscapeTime = Time.unscaledTime;
-            ShowNotice("Esc 한 번 더: 종료", new Color(1f, 1f, 1f, 0.8f));
-        }
         if (Cursor.lockState != CursorLockMode.Locked && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
             LockCursor(true);
@@ -147,6 +139,8 @@ public class GameManager : MonoBehaviour
 
         isGameOver = true;
         ShowNotice(message);
+        Sfx.Play(gameOverClip);
+        PlaytestLog.Death();
 
         // 시스템이 강제 종료되는 느낌: 큰 글리치
         if (GlitchOverlay.instance != null)
@@ -212,6 +206,7 @@ public class GameManager : MonoBehaviour
     {
         isCleared = true;
         Sfx.Play(clearClip);
+        PlaytestLog.EndStage();
 
         // 마지막 스테이지: 특별한 클리어 연출
         if (finalClear != null)

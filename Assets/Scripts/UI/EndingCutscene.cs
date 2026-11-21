@@ -30,7 +30,7 @@ public class EndingCutscene : MonoBehaviour
     private void Update()
     {
         Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame || keyboard.escapeKey.wasPressedThisFrame))
+        if (keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame))
         {
             Leave();
         }
@@ -67,10 +67,13 @@ public class EndingCutscene : MonoBehaviour
         yield return Say("...돌아왔다.", 2f);
         if (successClip != null) AudioSource.PlayClipAtPoint(successClip, cam.transform.position);
         yield return TypeScreen("[SYSTEM] Renderer restored.\n> Build succeeded.  0 errors, 0 warnings\n", 1.2f);
+        if (GameProgress.MemosFound >= GameProgress.MemoCount) yield return Say("메모를 전부 찾았다. ...마감 사흘 전의 나에게, 수고했다.", 3f);
         yield return Say("창밖이 밝아 온다. 빌드는 성공했다.", 2.5f);
 
         // 3) 완성된 게임의 제목과 만든 사람
-        yield return TypeScreen("[SYSTEM] Renderer restored.\n> Build succeeded.  0 errors, 0 warnings\n\n        E C H O\n\n   " + credit, 1.5f);
+        yield return TypeScreen("[SYSTEM] Renderer restored.\n> Build succeeded.  0 errors, 0 warnings\n> Hidden memos: " + GameProgress.MemosFound + " / " + GameProgress.MemoCount
+            + "\n> Claps: " + PlaytestLog.totalClaps + "   Time: " + Mathf.FloorToInt(PlaytestLog.totalTime / 60f) + ":" + Mathf.FloorToInt(PlaytestLog.totalTime % 60f).ToString("00")
+            + "\n\n        E C H O\n\n   " + credit, 1.5f);
         yield return Say("플레이해 주셔서 감사합니다", 3.5f);
 
         // 4) 암전 → 타이틀

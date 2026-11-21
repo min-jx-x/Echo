@@ -65,7 +65,8 @@ public class EchoSystem : MonoBehaviour
 
     // 굳히기 횟수 제한 (-1 이면 무제한). 떨어지면 다시 채워진다
     public int freezeCharges = -1;
-    public bool allowFreeze = false;       // 소리 굳히기를 쓸 수 있는 스테이지인지 (빌더가 스테이지 2 에서만 켠다)
+    public bool allowFreeze = false;
+    private int clapId;                    // 몇 번째 손뼉인지 (물체 반향음이 손뼉마다 한 번씩만 울리게)       // 소리 굳히기를 쓸 수 있는 스테이지인지 (빌더가 스테이지 2 에서만 켠다)
     private int freezeLeft;
 
     // 소리 파일 (AI 로 만든 효과음. 빌더가 Assets/Audio 에서 찾아 연결한다. 없으면 소리 없이 동작)
@@ -160,6 +161,9 @@ public class EchoSystem : MonoBehaviour
             }
         }
         SoundCore.DuckAll(); // 내 손뼉 소리에 코어 소리가 잠깐 묻힌다
+        clapId++;
+        MusicPlayer.Duck(); // 손뼉 메아리가 잘 들리게 음악을 잠깐 줄인다
+        PlaytestLog.Clap();
         SpawnRipple(origin);
         SoundFrequency current = allowFrequency ? frequency : SoundFrequency.Mid;
         PlayVoice(clapClip, 1f, current == SoundFrequency.Low ? 0.7f : current == SoundFrequency.High ? 1.5f : 1f);
@@ -393,6 +397,17 @@ public class EchoSystem : MonoBehaviour
                 receiver.OnSoundHit(soundHit);
             }
 
+            // 물체마다 다른 반향음 (금속 탱 / 나무 톡 / 유리 팅). 처음 퍼진 손뼉 소리만
+            if (wave.strong && !wave.bounced)
+            {
+                SurfaceSound surface = hit.collider.GetComponent<SurfaceSound>();
+                if (surface != null)
+                {
+                    float pitch = wave.frequency == SoundFrequency.Low ? 0.8f : wave.frequency == SoundFrequency.High ? 1.25f : 1f;
+                    surface.Ring(hit.point, clapId, pitch);
+                }
+            }
+
             // 손뼉 소리가 반사판에 처음 닿으면: 꺾인 소리의 길을 빛줄기로 보여 주고, 그 길 끝의 센서에 알린다
             SoundReflector reflector = hit.collider.GetComponent<SoundReflector>();
             if (reflector != null && wave.strong && !wave.bounced && Time.time - reflector.lastBeamTime > 0.6f)
@@ -464,7 +479,8 @@ public class EchoSystem : MonoBehaviour
 
             // 데이터 조각(진짜·가짜)과 소리 다리는 놓인 바닥 색(예: 구덩이의 빨강)이 아니라 자기 색(하늘색)으로 빛난다
             Color own = color;
-            if (hit.GetComponent<DataFragment>() != null || hit.GetComponent<CorruptCore>() != null || hit.GetComponent<SensorBridge>() != null)
+            if (hit.GetComponent<DataFragment>() != null || hit.GetComponent<CorruptCore>() != null || hit.GetComponent<SensorBridge>() != null
+                || hit.GetComponent<HiddenMemo>() != null)
             {
                 own = hit.GetComponent<Tint>().Color;
                 own.a = 1f;

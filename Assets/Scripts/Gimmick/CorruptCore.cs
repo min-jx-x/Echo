@@ -9,6 +9,27 @@ public class CorruptCore : MonoBehaviour
 
     private bool triggered;
 
+    // 진짜 코어와 똑같이 깜빡이지만, 가끔 한 박자 늦게 붉은빛으로 일그러진다 (자세히 보면 구별할 수 있다)
+    public Color glitchColor = new Color(1f, 0.25f, 0.35f);
+    private EchoRevealable revealable;
+    private float nextGlitch;
+
+    private void Start()
+    {
+        revealable = GetComponent<EchoRevealable>();
+        nextGlitch = Time.time + Random.Range(1f, 3f);
+    }
+
+    private void Update()
+    {
+        if (revealable == null || Time.time < nextGlitch)
+        {
+            return;
+        }
+        nextGlitch = Time.time + Random.Range(1.8f, 3.2f); // 진짜 코어(2.5초 고정)와 달리 불규칙하다
+        revealable.Reveal(transform.position, glitchColor, 1f, 0.35f, 0.75f);
+    }
+
     private void OnTriggerEnter2D(Collider2D other)
     {
         if (triggered || other.GetComponent<PlayerController>() == null)
