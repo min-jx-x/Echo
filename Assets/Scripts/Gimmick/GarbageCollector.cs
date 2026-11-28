@@ -86,6 +86,24 @@ public class GarbageCollector : MonoBehaviour
             if (drones[i] != null) droneOutlines[i] = drones[i].GetComponent<EchoRevealable>();
         }
         revealables = FindObjectsByType<EchoRevealable>(FindObjectsSortMode.None);
+        if (zoned)
+        {
+            // 구역 GC 는 자기 구역에 걸친 물체만 빨갛게 비춘다 (종합 맵 렉 줄이기: 5대가 맵 전체를 매번 훑지 않게)
+            List<EchoRevealable> mine = new List<EchoRevealable>();
+            foreach (EchoRevealable revealable in revealables)
+            {
+                MeshRenderer[] renderers = revealable.GetComponentsInChildren<MeshRenderer>(); // 윤곽선(LineRenderer)은 위치가 비어 있을 수 있어서 뺀다
+                if (renderers.Length == 0) continue;
+                Bounds bounds = renderers[0].bounds;
+                foreach (MeshRenderer part in renderers) bounds.Encapsulate(part.bounds);
+                if (bounds.max.x >= centerX - halfWidth && bounds.min.x <= centerX + halfWidth
+                    && bounds.max.y >= minY && bounds.min.y <= maxY)
+                {
+                    mine.Add(revealable);
+                }
+            }
+            revealables = mine.ToArray();
+        }
         remainingGarbage.AddRange(garbage);
 
         // 스캔선: 바닥, 가운데, 위 세 줄 + 양 끝 세로선 → 빨간 "스캔 벽"

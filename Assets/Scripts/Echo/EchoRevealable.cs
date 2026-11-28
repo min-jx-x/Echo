@@ -34,6 +34,9 @@ public class EchoRevealable : MonoBehaviour
     private Renderer[] outlines;      // 조각마다 하나씩 만든 윤곽선 (상자: LineRenderer, 모델: 선 메시의 MeshRenderer)
     private LineRenderer[] grids;     // 벽 조각의 가로 격자선 (없으면 null)
     private float[] levels;           // 조각별 밝기 (1 = 막 소리가 닿음, 0 = 사라짐)
+    private bool[] shapeReady;        // 윤곽선 위치를 이미 계산했는지 (움직이지 않는 벽·바닥은 한 번만 계산 → 렉 줄이기)
+    private static readonly Vector3[] boxBuffer = new Vector3[16];  // 매번 새 배열을 만들지 않게 재사용 (GC 렉 방지)
+    private static readonly Vector3[] ringBuffer = new Vector3[10];
     private float[] durations;
     private float[] ages;             // 조각별로 마지막으로 소리가 닿은 뒤 지난 시간
     private float[] peaks;            // 조각별 최대 밝기 (튕겨 돌아온 소리는 약하게 닿는다)
@@ -48,6 +51,7 @@ public class EchoRevealable : MonoBehaviour
         outlines = new Renderer[parts.Length];
         grids = new LineRenderer[parts.Length];
         levels = new float[parts.Length];
+        shapeReady = new bool[parts.Length];
         durations = new float[parts.Length];
         ages = new float[parts.Length];
         peaks = new float[parts.Length];
@@ -228,7 +232,14 @@ public class EchoRevealable : MonoBehaviour
 
             if (!isModel[i])
             {
-                SetBoxEdges((LineRenderer)outlines[i], parts[i].transform); // 높이가 변하거나 도는 물체도 있으니 켤 때마다 다시 잡는다
+                // 높이가 변하거나 도는 물체(문, 반사판)는 움직였을 때만 다시 잡는다. 가만히 있는 벽·바닥은 처음 한 번만
+                if (!shapeReady[i] || parts[i].transform.hasChanged)
+                {
+                    SetBoxEdges((LineRenderer)outlines[i], parts[i].transform);
+                    if (grids[i] != null) SetGridRings(grids[i], parts[i].transform);
+                    parts[i].transform.hasChanged = false;
+                    shapeReady[i] = true;
+                }
             }
             levels[i] = 1f;
             ages[i] = 0f;
@@ -238,7 +249,6 @@ public class EchoRevealable : MonoBehaviour
             outlines[i].enabled = true;
             if (grids[i] != null)
             {
-                SetGridRings(grids[i], parts[i].transform);
                 grids[i].enabled = true;
             }
             ApplyLine(i);
@@ -298,17 +308,17 @@ public class EchoRevealable : MonoBehaviour
     // 벽 둘레를 1/3, 2/3 높이에서 한 바퀴씩 도는 가로선 두 줄 (사이는 모서리를 따라 올라간다)
     private static void SetGridRings(LineRenderer line, Transform part)
     {
-        Vector3[] points = new Vector3[10];
         float[] heights = { 0.5f - 1f / 3f, 0.5f - 2f / 3f }; // 로컬 z: +0.5 = 바닥, -0.5 = 위
-        Vector2[] corners = { new Vector2(-0.5f, -0.5f), new Vector2(0.5f, -0.5f), new Vector2(0.5f, 0.5f), new Vector2(-0.5f, 0.5f), new Vector2(-0.5f, -0.5f) };
         for (int ring = 0; ring < 2; ring++)
         {
-            for (int k = 0; k < 5; k++)
-            {
-                points[ring * 5 + k] = part.TransformPoint(new Vector3(corners[k].x, corners[k].y, heights[ring]));
-            }
+            float h = heights[ring];
+            ringBuffer[ring * 5 + 0] = part.TransformPoint(new Vector3(-0.5f, -0.5f, h));
+            ringBuffer[ring * 5 + 1] = part.TransformPoint(new Vector3(0.5f, -0.5f, h));
+            ringBuffer[ring * 5 + 2] = part.TransformPoint(new Vector3(0.5f, 0.5f, h));
+            ringBuffer[ring * 5 + 3] = part.TransformPoint(new Vector3(-0.5f, 0.5f, h));
+            ringBuffer[ring * 5 + 4] = ringBuffer[ring * 5 + 0];
         }
-        line.SetPositions(points);
+        line.SetPositions(ringBuffer);
     }
 
     // 상자의 모서리 12개를 한 붓 그리기로 잇는다 (점 16개)
@@ -324,6 +334,9 @@ public class EchoRevealable : MonoBehaviour
         Vector3 t2 = part.TransformPoint(new Vector3(0.5f, 0.5f, -0.5f));
         Vector3 t3 = part.TransformPoint(new Vector3(-0.5f, 0.5f, -0.5f));
 
-        line.SetPositions(new[] { b0, b1, b2, b3, b0, t0, t1, t2, t3, t0, t1, b1, b2, t2, t3, b3 });
+        boxBuffer[0] = b0; boxBuffer[1] = b1; boxBuffer[2] = b2; boxBuffer[3] = b3; boxBuffer[4] = b0;
+        boxBuffer[5] = t0; boxBuffer[6] = t1; boxBuffer[7] = t2; boxBuffer[8] = t3; boxBuffer[9] = t0;
+        boxBuffer[10] = t1; boxBuffer[11] = b1; boxBuffer[12] = b2; boxBuffer[13] = t2; boxBuffer[14] = t3; boxBuffer[15] = b3;
+        line.SetPositions(boxBuffer);
     }
 }
