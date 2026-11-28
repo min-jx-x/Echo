@@ -78,3 +78,16 @@ for name, (peak, mono, loop) in SETTINGS.items():
     d = d * (peak / np.abs(d).max())
     save('Assets/Audio/%s.wav' % name, d, sr)
     print('%s: %.2fs, %dch' % (name, len(d) / sr, d.shape[1]))
+
+# 발 구르기 / 손가락 튕기기 (ElevenLabs, 11/28): 허밍·휘파람 대체
+#  - 원본 RawAudio/stomp.wav, snap.wav (이미 앞 무음 없음, 0.49초)
+#  - stomp: 원본이 작고(최대 0.08) 가벼워서 180Hz 아래를 2.5배 키운 뒤 최대 0.95로
+#  - snap: 최대 0.8로. 둘 다 끝 0.03초 페이드아웃
+
+# GC 경보 / 드론 비행음 (ElevenLabs, 11/28)
+#  - gc_alarm: 데이터 3개를 모으면 시작되는 몰아붙이기 구간 신호. 앞 무음·끝 무음 자르고 최대 0.85, 끝 0.3초 페이드
+#  - drone: GC 드론 비행음 (3D 반복 재생). 모노, 끝 0.3초를 처음에 겹쳐 이음매 없는 반복, 최대 0.6 (원본이 아주 작았음)
+# 11/28 교체: drone (ElevenLabs, 묵직한 부양 기계/스캐너 프롬프트, 원본 RawAudio/drone.wav, 예전 모터음은 drone_v1_motorhum.wav)
+#           모노, 끝 0.4초를 처음에 겹쳐 반복, 최대 0.6
+#         gc_delete (ElevenLabs, 원본 RawAudio/gc_delete_elevenlabs.wav. 예전 코드 합성 버전을 대체)
+#           앞뒤 무음 자르기, 최대 0.85, 끝 0.05초 페이드

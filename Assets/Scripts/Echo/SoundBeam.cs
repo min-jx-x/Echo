@@ -5,7 +5,7 @@ using UnityEngine;
 // 손뼉 소리가 반사판에 닿으면, 반사판 가운데에서 꺾인 방향으로 곧게 뻗는 줄기를 계산한다
 //  - 방향은 45도 단위로 맞춘다 (반사판이 45도씩 돌아가므로, 각도를 맞추면 줄기가 정확히 다음 반사판 가운데를 지난다)
 //  - 다음 반사판에 닿으면 또 꺾이고, 센서(ISoundReceiver)에 닿으면 "반사판을 몇 번 거쳤는지"를 알려 준다
-//  - 줄기는 밝게 보였다가 서서히 사라져서, 플레이어가 소리가 어디로 갔는지 눈으로 확인할 수 있다
+//  - 음파(밝은 머리 + 물결 모양 파면)가 경로를 따라 날아가며 반사판에서 꺾이는 모습이 보인다
 public class SoundBeam : MonoBehaviour
 {
     public float lifetime = 1.6f;
@@ -24,6 +24,7 @@ public class SoundBeam : MonoBehaviour
     public static Collider2D Fire(SoundReflector start, Vector2 incoming, Material material, Color color, bool notify = true,
         SoundFrequency frequency = SoundFrequency.Mid)
     {
+        pendingReceiver = null;
         List<Vector3> points = new List<Vector3>();
         ContactFilter2D filter = new ContactFilter2D();
         filter.useTriggers = false;
@@ -94,7 +95,8 @@ public class SoundBeam : MonoBehaviour
                 hit.reflections = reflections;
                 hit.frequency = frequency;
                 hit.point = nearest.point;
-                receiver.OnSoundHit(hit);
+                pendingReceiver = receiver; // 음파가 실제로 도착하는 순간에 알린다 (아래 Init 에서 줄기에 넘김)
+                pendingHit = hit;
             }
 
             // 줄기가 닿은 벽도 드러난다
@@ -108,11 +110,16 @@ public class SoundBeam : MonoBehaviour
 
         if (points.Count < 2)
         {
+            if (pendingReceiver != null) pendingReceiver.OnSoundHit(pendingHit);
+            pendingReceiver = null;
             return last;
         }
 
         GameObject beamObject = new GameObject("Sound Beam");
         SoundBeam beam = beamObject.AddComponent<SoundBeam>();
+        beam.receiver = pendingReceiver;
+        beam.receiverHit = pendingHit;
+        pendingReceiver = null;
         beam.Init(points, material, color);
         return last;
     }
@@ -125,39 +132,152 @@ public class SoundBeam : MonoBehaviour
         return new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
     }
 
+    // ---------- 연출: 음파가 경로를 따라 실제로 날아간다 ----------
+    //  - 머리(밝은 짧은 줄) + 머리 앞뒤로 진행 방향에 수직인 파면 3개(소리의 물결)가 경로를 따라 이동하고, 반사판에서 꺾인다
+    //  - 지나간 길은 희미한 가는 선으로 잠깐 남는다
+    //  - 센서 알림은 음파가 끝에 도착하는 순간에 보낸다 (빛과 소리가 어긋나지 않게)
+    public float speed = 9f;          // 음파가 날아가는 속도 (초당)
+    public float headLength = 0.9f;   // 밝은 머리 길이
+    public float trailFade = 0.9f;    // 도착 뒤 사라지는 시간
+    private static ISoundReceiver pendingReceiver;
+    private static SoundHit pendingHit;
+    private ISoundReceiver receiver;
+    private SoundHit receiverHit;
+    private Vector3[] path;
+    private float[] distances;        // 경로 각 점까지의 누적 거리
+    private float totalLength;
+    private LineRenderer trail;       // 지나간 길 (희미하게)
+    private LineRenderer[] crests;    // 파면 3개
+    private MaterialPropertyBlock trailBlock;
+    private MaterialPropertyBlock crestBlock;
+
     private void Init(List<Vector3> points, Material material, Color beamColor)
     {
         color = beamColor;
+        path = points.ToArray();
+        distances = new float[path.Length];
+        for (int i = 1; i < path.Length; i++)
+        {
+            distances[i] = distances[i - 1] + Vector3.Distance(path[i - 1], path[i]);
+        }
+        totalLength = distances[path.Length - 1];
+        lifetime = totalLength / speed + trailFade;
+
         block = new MaterialPropertyBlock();
-        line = gameObject.AddComponent<LineRenderer>();
-        line.sharedMaterial = material;
-        line.useWorldSpace = true;
-        line.positionCount = points.Count;
-        line.SetPositions(points.ToArray());
-        line.widthMultiplier = 0.05f;
-        line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        line.receiveShadows = false;
-        Apply(1f);
+        trailBlock = new MaterialPropertyBlock();
+        crestBlock = new MaterialPropertyBlock();
+        line = CreateLine("Head", material, 0.05f);
+        trail = CreateLine("Trail", material, 0.015f);
+        crests = new LineRenderer[3];
+        for (int i = 0; i < crests.Length; i++)
+        {
+            crests[i] = CreateLine("Crest", material, 0.025f);
+            crests[i].positionCount = 2;
+        }
+        UpdateWave();
+    }
+
+    private LineRenderer CreateLine(string name, Material material, float width)
+    {
+        GameObject lineObject = new GameObject(name);
+        lineObject.transform.SetParent(transform, false);
+        LineRenderer renderer = lineObject.AddComponent<LineRenderer>();
+        renderer.sharedMaterial = material;
+        renderer.useWorldSpace = true;
+        renderer.widthMultiplier = width;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        renderer.positionCount = 0;
+        return renderer;
     }
 
     private void Update()
     {
         age += Time.deltaTime;
+        if (receiver != null && age * speed >= totalLength)
+        {
+            receiver.OnSoundHit(receiverHit); // 음파가 센서에 도착
+            receiver = null;
+        }
         if (age >= lifetime)
         {
             Destroy(gameObject);
             return;
         }
-        float fade = 1f - age / lifetime;
-        Apply(fade * fade);
+        UpdateWave();
     }
 
-    private void Apply(float alpha)
+    private void UpdateWave()
+    {
+        float head = Mathf.Min(age * speed, totalLength);
+        float arrived = Mathf.Clamp01((age - totalLength / speed) / trailFade); // 도착 뒤 0 → 1
+        float fade = 1f - arrived;
+
+        // 지나간 길: 처음부터 머리까지 희미하게
+        SetSubPath(trail, 0f, head);
+        SetAlpha(trail, trailBlock, 0.3f * fade);
+
+        // 밝은 머리
+        SetSubPath(line, Mathf.Max(0f, head - headLength), head);
+        SetAlpha(line, block, fade * fade);
+
+        // 파면: 머리 위치와 그 뒤 0.3, 0.6 지점에 진행 방향과 수직인 짧은 줄 (뒤로 갈수록 희미하고 짧게)
+        for (int i = 0; i < crests.Length; i++)
+        {
+            float d = head - i * 0.3f;
+            if (d <= 0f)
+            {
+                crests[i].enabled = false;
+                continue;
+            }
+            Vector3 direction;
+            Vector3 point = PointAt(d, out direction);
+            Vector3 side = new Vector3(-direction.y, direction.x, 0f);
+            float half = 0.22f - i * 0.05f;
+            crests[i].enabled = true;
+            crests[i].SetPosition(0, point - side * half);
+            crests[i].SetPosition(1, point + side * half);
+            SetAlpha(crests[i], crestBlock, (1f - i * 0.3f) * fade);
+        }
+    }
+
+    // 경로 위 거리 d 의 점과 그 구간의 방향
+    private Vector3 PointAt(float d, out Vector3 direction)
+    {
+        for (int i = 1; i < path.Length; i++)
+        {
+            if (d <= distances[i] || i == path.Length - 1)
+            {
+                float segment = Mathf.Max(0.0001f, distances[i] - distances[i - 1]);
+                direction = (path[i] - path[i - 1]) / segment;
+                return Vector3.Lerp(path[i - 1], path[i], Mathf.Clamp01((d - distances[i - 1]) / segment));
+            }
+        }
+        direction = Vector3.right;
+        return path[0];
+    }
+
+    // 경로의 from ~ to 구간만 선으로 그린다 (반사판에서 꺾인 모서리 포함)
+    private void SetSubPath(LineRenderer target, float from, float to)
+    {
+        List<Vector3> points = new List<Vector3>();
+        Vector3 unused;
+        points.Add(PointAt(from, out unused));
+        for (int i = 1; i < path.Length - 1; i++)
+        {
+            if (distances[i] > from && distances[i] < to) points.Add(path[i]);
+        }
+        points.Add(PointAt(to, out unused));
+        target.positionCount = points.Count;
+        target.SetPositions(points.ToArray());
+    }
+
+    private void SetAlpha(LineRenderer target, MaterialPropertyBlock propertyBlock, float alpha)
     {
         Color c = color;
-        c.a = alpha;
-        line.GetPropertyBlock(block);
-        block.SetColor(BaseColorId, c);
-        line.SetPropertyBlock(block);
+        c.a = Mathf.Clamp01(alpha);
+        target.GetPropertyBlock(propertyBlock);
+        propertyBlock.SetColor(BaseColorId, c);
+        target.SetPropertyBlock(propertyBlock);
     }
 }

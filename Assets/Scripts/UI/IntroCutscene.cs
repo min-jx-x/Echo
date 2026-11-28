@@ -37,22 +37,24 @@ public class IntroCutscene : MonoBehaviour
         }
     }
 
+    private const string Clock = "[ 03:00 AM ]\n"; // 모니터 구석 시계 (엔딩에서는 06:12)
+
     private IEnumerator Play()
     {
         // 1) 빌드 버튼을 누른다
-        screenText.text = "> Build Settings: EchoEscape (Windows x64)\n> Build";
+        screenText.text = Clock + "> Build Settings: EchoEscape (Windows x64)\n> Build";
         yield return Say("새벽 3시. 마감 사흘 전.", 2.2f);
         yield return Say("마지막 빌드 버튼을 눌렀다.", 1.5f);
 
         // 2) 빌드 진행 (약 4초)
-        string header = "> Build Settings: EchoEscape (Windows x64)\n> Compiling scripts ............ done\n> Baking echo outlines ......... done\n";
+        string header = Clock + "> Build Settings: EchoEscape (Windows x64)\n> Compiling scripts ............ done\n> Baking echo outlines ......... done\n";
         subtitle.text = "이번엔 제발 한 번에...";
         float duration = 4f;
         for (float t = 0f; t < duration; t += Time.deltaTime)
         {
             int percent = Mathf.Min(97, Mathf.FloorToInt(t / duration * 100f));
             int filled = percent / 5;
-            screenText.text = header + "> Building scenes " + Mathf.Min(6, percent / 15) + " / 6\n\n["
+            screenText.text = header + "> Building scenes " + Mathf.Min(5, percent / 19) + " / 5\n\n["
                 + new string('#', filled) + new string('-', 20 - filled) + "]  " + percent + "%";
             yield return null;
         }
@@ -78,7 +80,7 @@ public class IntroCutscene : MonoBehaviour
         }
 
         // 4) 모니터 속으로 빨려 들어간다: 카메라가 화면으로 다가가고 화각이 좁아지며, 조명이 하나씩 꺼진다
-        subtitle.text = "화면이... 당겨진다.";
+        subtitle.text = "어..어어..!!!";
         Vector3 startPosition = cam.transform.position;
         Vector3 endPosition = Vector3.Lerp(startPosition, screenPoint, 0.97f);
         float startFov = cam.fieldOfView;

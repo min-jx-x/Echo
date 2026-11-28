@@ -24,6 +24,7 @@ public class RoomTransition : MonoBehaviour
     public string nextScene;
     public float roomPitch = 12f;       // 방과 방 사이 거리 (다음 방은 위쪽으로 이만큼 떨어져 있다)
     public float moveDuration = 1.8f;
+    public float doorOpenWait = 1.4f;   // 문이 충분히 올라갈 때까지 기다렸다가 걸어간다 (문을 뚫고 지나가 보이지 않게)
 
     // 앞 방에서 이어서 들어왔는지 (그렇다면 검은 화면에서 시작하지 않는다)
     private static bool arrivedFromRoom;
@@ -42,6 +43,13 @@ public class RoomTransition : MonoBehaviour
             }
         }
         arrivedFromRoom = false;
+
+        // 다음 방 미리보기는 처음부터 켜 둔다: 윤곽선 계산을 장면 시작 때 미리 끝내서, 문이 열리는 순간 끊기지 않게
+        // (닫힌 출구 문 너머라 보이지 않고, 조명도 없어 어둡다)
+        foreach (GameObject preview in previews)
+        {
+            if (preview != null) preview.SetActive(true);
+        }
     }
 
     public void Play()
@@ -57,6 +65,7 @@ public class RoomTransition : MonoBehaviour
         foreach (HeightAnimator door in exitDoors)
         {
             door.SetRaised(false, false);
+            StartCoroutine(DoorOpenEffect(door));
         }
 
         bool hasPreview = false;
@@ -103,6 +112,8 @@ public class RoomTransition : MonoBehaviour
                 dimOverlays[i].SetActive(nextDimmed[i]);
             }
         }
+
+        yield return new WaitForSeconds(doorOpenWait);
 
         // 캐릭터가 직접 걸어간다: 물리는 잠시 끄고 정해진 길을 따라 옮긴다
         // 1) 출구 문 바로 앞 → 2) 문을 지나 다음 방의 시작 위치
@@ -182,6 +193,44 @@ public class RoomTransition : MonoBehaviour
 
         arrivedFromRoom = hasPreview;
         SceneManager.LoadScene(nextScene);
+    }
+
+    // 문이 열리는 연출: 문 윤곽이 하얗게 빛나며 내려가고, 열린 틈으로 빛이 흘러 들어가 다음 방의 윤곽이 앞에서부터 차례로 드러난다
+    // (예전에는 문이 내려가면 그 너머가 그냥 검은 화면이었다)
+    private IEnumerator DoorOpenEffect(HeightAnimator door)
+    {
+        Vector2 doorway = door.transform.position;
+        EchoRevealable doorOutline = door.GetComponent<EchoRevealable>();
+        Color glow = new Color(0.85f, 0.95f, 1f);
+        EchoSystem echo = FindAnyObjectByType<EchoSystem>();
+        if (echo != null && echo.rippleMaterial != null)
+        {
+            EchoRipple.Spawn(doorway, echo.rippleMaterial, glow, 6f, 2);
+        }
+
+        // 문이 내려가는 동안 문 윤곽이 계속 빛난다
+        for (float t = 0f; t < 0.6f; t += 0.08f)
+        {
+            if (doorOutline != null) doorOutline.Reveal(doorway, glow, 3f, 0.8f, 1f);
+            yield return new WaitForSeconds(0.08f);
+        }
+
+        // 열린 틈으로 빛이 퍼져 나간다: 다음 방(미리보기)의 벽·바닥이 문에서 가까운 곳부터 드러난다
+        System.Collections.Generic.List<EchoRevealable> targets = new System.Collections.Generic.List<EchoRevealable>();
+        foreach (GameObject preview in previews)
+        {
+            if (preview != null) targets.AddRange(preview.GetComponentsInChildren<EchoRevealable>());
+        }
+        Vector2 inside = doorway + Vector2.up * 0.6f;
+        for (float radius = 0.5f; radius <= 13f; radius += 0.6f)
+        {
+            foreach (EchoRevealable target in targets)
+            {
+                if (target != null) target.Reveal(inside, glow, radius, 3.5f, 0.75f);
+            }
+            if (doorOutline != null && radius < 3f) doorOutline.Reveal(doorway, glow, 3f, 0.8f, 1f);
+            yield return new WaitForSeconds(0.05f);
+        }
     }
 
     // 캐릭터를 첫 지점, 둘째 지점 순서로 일정한 속도로 옮긴다

@@ -19,12 +19,23 @@ public class GarbageCollector : MonoBehaviour
     public float minY = -5.6f;
     public float maxY = 5.6f;
     public float halfWidth = 4.6f;
+    public float centerX = 0f;           // 스캔 구역의 가운데 x (종합 맵: 구역마다 GC 하나)
+    public bool zoned = false;           // true 면 플레이어가 이 구역 안에 있을 때만 경고하고 판정한다
+    public bool respawnOnDelete = false; // true 면 지워져도 처음부터가 아니라 마지막 체크포인트로 돌아간다 (종합 맵)
+    public bool dormant = false;         // true 면 깨어날 때(Rush)까지 쉰다 (종합 맵: 가운데 통로 GC)
+    private static bool playerWarned;    // 첫 판정은 경고만: 여러 구역 GC 가 함께 쓴다
+    private bool showingWarning;
     public float lineHeight = 2.4f;      // 스캔 "벽" 높이 (벽 높이 정도)
     public Color scanColor = new Color(1f, 0.25f, 0.25f);
     public Text warningText;
     public AudioClip warningClip;        // AI 로 만든 경고음
     public AudioClip deleteClip;         // 물건이 지워지는 소리
+    public AudioClip confirmClip;        // "참조 확인" (스캔선을 손뼉으로 버텼을 때)
+    public AudioClip playerDeleteClip;   // 플레이어가 지워지는 소리 (종합 맵: 구역 입구로 복구될 때)
     public GameObject[] garbage = new GameObject[0];
+    public Transform[] drones = new Transform[0]; // GC 스캔 드론들 (스캔선 위에서 각자 자기 구역을 좌우로 훑는다)
+    public float droneHeight = 1.5f;
+    private EchoRevealable[] droneOutlines = new EchoRevealable[0];
     public bool foreshadow = false;      // 복선 모드 (스테이지 4): 클리어 직후 한 번 지나가며 물건만 지운다. 플레이어 판정 없음
     private bool foreshadowDone;
     public SensorBridge triggerBridge;   // 복선 모드: 이 다리가 놓이면 시작 (없으면 클리어할 때)
@@ -37,7 +48,6 @@ public class GarbageCollector : MonoBehaviour
     private float phaseTime;
     private float scanY;
     private bool playerChecked;
-    private bool firstScan = true;
     private AudioSource beep;
     private float nextBeepTime;
     private float nextRevealTime;
@@ -47,6 +57,20 @@ public class GarbageCollector : MonoBehaviour
     private readonly List<GameObject> remainingGarbage = new List<GameObject>();
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
+    private void Awake()
+    {
+        playerWarned = false;
+    }
+
+    // 플레이어가 이 구역 안에 있는지 (구역이 없으면 항상 true)
+    private bool PlayerInZone()
+    {
+        if (!zoned) return true;
+        if (player == null) return false;
+        Vector2 p = player.transform.position;
+        return Mathf.Abs(p.x - centerX) <= halfWidth && p.y >= minY - 0.3f && p.y <= maxY + 0.3f;
+    }
+
     private void Start()
     {
         phaseTime = Time.time + firstScanDelay;
@@ -54,8 +78,13 @@ public class GarbageCollector : MonoBehaviour
         beep.spatialBlend = 0f; // 머릿속에서 울리는 시스템 소리 (방향 없음)
         beep.playOnAwake = false;
         beep.clip = warningClip;
-        beep.volume = 0.45;
+        beep.volume = 0.45f;
         player = FindAnyObjectByType<PlayerController>();
+        droneOutlines = new EchoRevealable[drones.Length];
+        for (int i = 0; i < drones.Length; i++)
+        {
+            if (drones[i] != null) droneOutlines[i] = drones[i].GetComponent<EchoRevealable>();
+        }
         revealables = FindObjectsByType<EchoRevealable>(FindObjectsSortMode.None);
         remainingGarbage.AddRange(garbage);
 
@@ -108,7 +137,7 @@ public class GarbageCollector : MonoBehaviour
             if (phase == Phase.Scanning) Scan();
             return;
         }
-        if (echo == null || manager == null || manager.isCleared || manager.isGameOver)
+        if (dormant || echo == null || manager == null || manager.isCleared || manager.isGameOver)
         {
             SetWarning(false, 0f, "");
             ShowLines(false);
@@ -126,8 +155,15 @@ public class GarbageCollector : MonoBehaviour
 
             case Phase.Countdown:
                 float remain = phaseTime - Time.time;
-                SetWarning(true, 0.4f, "[GC] 스캔 " + Mathf.CeilToInt(Mathf.Max(remain, 0.01f)) + (firstScan ? "\n빨간 선이 지나갈 때 손뼉" : ""));
-                Beep(0.5f);
+                if (PlayerInZone())
+                {
+                    SetWarning(true, 0.4f, "[GC] 스캔 " + Mathf.CeilToInt(Mathf.Max(remain, 0.01f)) + (!playerWarned ? "\n빨간 선이 지나갈 때 손뼉" : ""));
+                    Beep(0.5f);
+                }
+                else
+                {
+                    SetWarning(false, 0f, "");
+                }
                 if (remain <= 0f)
                 {
                     phase = Phase.Scanning;
@@ -151,15 +187,34 @@ public class GarbageCollector : MonoBehaviour
         float danger = Mathf.Clamp01(1f - distance / 3f);
         bool referenced = Time.time - echo.LastClapTime <= referenceWindow;
         string state = referenced ? "<color=#7dff9a>참조 중</color>" : "<color=#ff6b6b>참조 없음</color>";
-        SetWarning(!playerChecked, playerChecked ? 0f : danger, "[GC] " + state);
-        if (!playerChecked) Beep(Mathf.Lerp(0.6f, 0.3f, danger)); // 너무 빠르게 연타하지 않게 (귀가 아프다는 피드백)
+        bool inZone = PlayerInZone();
+        bool watching = !playerChecked && inZone;
+        SetWarning(watching, watching ? danger : 0f, "[GC] " + state);
+        if (watching) Beep(Mathf.Lerp(0.6f, 0.3f, danger)); // 너무 빠르게 연타하지 않게 (귀가 아프다는 피드백)
+
+        // 드론: 스캔선 위에서 좌우로 훑으며 진행 방향을 바라본다. 빨갛게 빛나서 어둠 속에서도 보인다
+        // 드론들: 방 폭을 대수만큼 나눠 각자 자기 구역 위를 좌우로 훑는다 (서로 박자가 조금씩 다르다)
+        int count = drones.Length;
+        for (int i = 0; i < count; i++)
+        {
+            Transform drone = drones[i];
+            if (drone == null) continue;
+            float lane = (halfWidth * 2f) / count;
+            float center = centerX - halfWidth + lane * (i + 0.5f);
+            float phase = Time.time * (1.5f + 0.25f * i) + i * 2.1f;
+            float sweep = center + Mathf.Sin(phase) * (lane * 0.5f - 0.6f);
+            float lag = (i % 2 == 0 ? 0f : -0.35f) * direction; // 가운데 드론은 살짝 뒤에서 (일렬로 겹쳐 보이지 않게)
+            drone.position = new Vector3(sweep, scanY + lag, -droneHeight - 0.15f * (i % 2) + Mathf.Sin(phase * 2.5f) * 0.06f);
+            drone.rotation = Quaternion.Euler(0f, 0f, direction > 0f ? 0f : 180f) * Quaternion.Euler(Mathf.Cos(phase) * 8f, 0f, 0f);
+            if (droneOutlines[i] != null) droneOutlines[i].Reveal(drone.position, scanColor, 1.5f, 0.3f, 1f);
+        }
 
         // 스캔선 위치
         float[] heights = { -0.03f, -lineHeight * 0.5f, -lineHeight };
         for (int i = 0; i < lines.Length; i++)
         {
-            lines[i].SetPosition(0, new Vector3(-halfWidth, scanY, heights[i]));
-            lines[i].SetPosition(1, new Vector3(halfWidth, scanY, heights[i]));
+            lines[i].SetPosition(0, new Vector3(centerX - halfWidth, scanY, heights[i]));
+            lines[i].SetPosition(1, new Vector3(centerX + halfWidth, scanY, heights[i]));
         }
 
         // 스캔선이 지나가는 자리의 벽과 바닥이 빨갛게 드러난다 (0.1초마다)
@@ -169,7 +224,7 @@ public class GarbageCollector : MonoBehaviour
             foreach (EchoRevealable revealable in revealables)
             {
                 if (revealable == null) continue;
-                for (float x = -4f; x <= 4.01f; x += 2f)
+                for (float x = centerX - halfWidth + 0.6f; x <= centerX + halfWidth - 0.59f; x += 2f)
                 {
                     revealable.Reveal(new Vector2(x, scanY), scanColor, 0.5f, 1.2f, 0.6f);
                 }
@@ -180,7 +235,8 @@ public class GarbageCollector : MonoBehaviour
         for (int i = remainingGarbage.Count - 1; i >= 0; i--)
         {
             GameObject item = remainingGarbage[i];
-            if (item == null || (direction > 0f ? item.transform.position.y > scanY : item.transform.position.y < scanY))
+            if (item == null || (direction > 0f ? item.transform.position.y > scanY : item.transform.position.y < scanY)
+                || Mathf.Abs(item.transform.position.x - centerX) > halfWidth)
             {
                 continue;
             }
@@ -192,15 +248,28 @@ public class GarbageCollector : MonoBehaviour
         if (!playerChecked && player != null && scanY >= playerY)
         {
             playerChecked = true;
-            if (referenced)
+            if (!inZone)
+            {
+                // 다른 구역(또는 가운데 통로)에 있다: 판정하지 않는다
+            }
+            else if (referenced)
             {
                 GameManager.instance.ShowNotice("[GC] 참조 확인", new Color(0.45f, 1f, 0.6f));
+                Sfx.Play(confirmClip, 0.5f);
+                playerWarned = true;
             }
-            else if (firstScan)
+            else if (!playerWarned)
             {
+                playerWarned = true;
                 GameManager.instance.ShowNotice("[GC] 경고: 다음엔 삭제된다", scanColor);
                 if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.4f, 0.8f);
                 FirstPersonCamera.Shake(0.8f, 0.3f);
+            }
+            else if (respawnOnDelete)
+            {
+                if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.5f, 0.8f);
+                FirstPersonCamera.Shake(1f, 0.4f);
+                player.Respawn("[GC] 삭제되었다  ·  구역 입구에서 복구", playerDeleteClip);
             }
             else
             {
@@ -213,9 +282,12 @@ public class GarbageCollector : MonoBehaviour
         {
             phase = Phase.Waiting;
             phaseTime = Time.time + scanInterval;
-            firstScan = false;
             ShowLines(false);
             SetWarning(false, 0f, "");
+            foreach (Transform drone in drones)
+            {
+                if (drone != null) drone.position = new Vector3(0f, -20f, 0f); // 방 밖으로
+            }
         }
     }
 
@@ -242,8 +314,20 @@ public class GarbageCollector : MonoBehaviour
         {
             return;
         }
-        firstScan = false;
+        playerWarned = true; // 가짜 코어를 밟았으면 경고 없이 바로 판정
         StartCountdown(Mathf.Max(delay, 1f));
+    }
+
+    // 마지막 몰아붙이기 (FinalRush 가 호출): 깨어나고, 간격을 줄이고, 곧바로 다음 스캔을 시작한다
+    public void Rush(float interval, float delay)
+    {
+        dormant = false;
+        scanInterval = interval;
+        playerWarned = true;
+        if (phase != Phase.Scanning)
+        {
+            StartCountdown(delay);
+        }
     }
 
     private void StartCountdown(float seconds)
@@ -272,6 +356,9 @@ public class GarbageCollector : MonoBehaviour
 
     private void SetWarning(bool on, float danger, string message)
     {
+        // 여러 구역 GC 가 같은 경고 글자를 쓴다: 내가 켜 둔 적이 없으면 끄지 않는다 (다른 구역의 경고를 지우지 않게)
+        if (!on && !showingWarning) return;
+        showingWarning = on;
         if (warningText != null)
         {
             warningText.gameObject.SetActive(on);

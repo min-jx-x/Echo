@@ -3,7 +3,7 @@
 //  - 타이틀에서 새로 시작하면 지운다
 public static class GameProgress
 {
-    public const int MemoCount = 6;
+    public const int MemoCount = 3;
     public static bool[] memoFound = new bool[MemoCount];
 
     public static int MemosFound

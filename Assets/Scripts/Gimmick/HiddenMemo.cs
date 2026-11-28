@@ -60,10 +60,11 @@ public class HiddenMemo : MonoBehaviour
         }
         collected = true;
         GameProgress.memoFound[index] = true;
-        Sfx.Play(pickupClip, 0.7f);
+        Sfx.Play(pickupClip, 1f);
         if (panel != null)
         {
-            panel.Show(text + "\n\n<size=20><color=#ffffff88>숨은 메모  " + GameProgress.MemosFound + " / " + GameProgress.MemoCount + "</color></size>");
+            // 위에 작게 "숨은 메모 n / 3" (무엇을 주웠는지, 몇 개 남았는지), 아래에 메모 내용
+            panel.Show("<size=18><color=#ffe9a099>숨은 메모  " + (index + 1) + " / " + GameProgress.MemoCount + "</color></size>\n" + text);
         }
         gameObject.SetActive(false);
     }

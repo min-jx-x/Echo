@@ -105,3 +105,21 @@ pulse = np.sin(2 * np.pi * np.cumsum(260 - 80 * (t / t[-1])) / SR) * np.exp(-t /
 pulse += 0.4 * np.sin(2 * np.pi * 130 * t) * np.exp(-t / 0.08)
 pulse[:120] *= np.linspace(0, 1, 120)
 save("gc_pulse.wav", onepole(pulse, 1500), 0.55)
+
+# ---- 6차: 4단계 소리 3종을 "손뼉 높낮이" 대신 실제로 다른 소리로 (손뼉이 어떻게 저음·고음이 되냐는 피드백) ----
+#  - hum.wav     : 낮게 "음~" 하는 허밍 (저음, 칸막이를 통과)
+#  - whistle.wav : 휘파람 "휘익" (고음, 유리를 깬다)
+t = np.arange(int(SR * 1.0)) / SR
+f0 = 125 * (1 + 0.012 * np.sin(2 * np.pi * 5 * t))                     # 살짝 떨리는 목소리
+phase = 2 * np.pi * np.cumsum(f0) / SR
+voice = sum((1.0 / k) * np.sin(k * phase) for k in range(1, 14))       # 배음이 많은 성대 소리
+hum = onepole(onepole(voice, 700), 900)                                 # 입을 다문 "음" 처럼 둥글게
+env = np.minimum(1, t / 0.08) * np.minimum(1, (t[-1] - t) / 0.25)
+save("hum.wav", hum * env, 0.7)
+
+t = np.arange(int(SR * 0.75)) / SR
+f = 1700 + 500 * np.minimum(1, t / 0.18) + 30 * np.sin(2 * np.pi * 6 * t)  # 올라가며 떨리는 휘파람
+tone = np.sin(2 * np.pi * np.cumsum(f) / SR)
+breath = (onepole(rng.standard_normal(len(t)), 6000) - onepole(rng.standard_normal(len(t)), 1500)) * 0.12
+env = np.minimum(1, t / 0.05) * np.minimum(1, (t[-1] - t) / 0.2)
+save("whistle.wav", (tone + breath) * env, 0.55)

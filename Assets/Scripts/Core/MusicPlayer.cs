@@ -57,6 +57,9 @@ public class MusicPlayer : MonoBehaviour
             }
             return;
         }
-        source.volume = Mathf.MoveTowards(source.volume, targetVolume * duckLevel, dt * Mathf.Max(fadeSpeed, 3f) * (source.volume > targetVolume * duckLevel ? 1f : 0.5f));
+        // 작아질 때(손뼉 더킹)는 빠르게, 커질 때는 씬이 정한 속도로 천천히 (새 곡이 갑자기 튀어나오지 않게)
+        bool falling = source.volume > targetVolume * duckLevel;
+        float rate = falling ? Mathf.Max(fadeSpeed, 3f) : (Time.unscaledTime < duckUntil + 1.5f ? 1.5f : fadeSpeed);
+        source.volume = Mathf.MoveTowards(source.volume, targetVolume * duckLevel, dt * rate);
     }
 }

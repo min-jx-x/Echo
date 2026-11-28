@@ -58,7 +58,7 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
             Vector3 p = transform.position;
             pillarLine.SetPosition(0, new Vector3(p.x, p.y, 0f));
             pillarLine.SetPosition(1, new Vector3(p.x, p.y, -2.2f)); // 바닥 → 천장
-            pillarLine.widthMultiplier = 0.06f;
+            pillarLine.widthMultiplier = 0.02f; // 얇게 (선이 많아 어지럽다는 피드백)
             pillarLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             pillarLine.receiveShadows = false;
             pillarBlock = new MaterialPropertyBlock();
@@ -111,7 +111,7 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
             if (GameManager.instance != null && Time.time >= nextHintTime)
             {
                 nextHintTime = Time.time + 2f;
-                string[] names = { "저음 (1번, 주황)", "중음 (2번, 파랑)", "고음 (3번, 흰색)" };
+                string[] names = { "발 구르기 (1번, 주황)", "손뼉 (2번, 파랑)", "손가락 튕기기 (3번, 흰색)" };
                 GameManager.instance.ShowNotice("이 센서는 " + names[(int)requiredFrequency] + "에만 반응한다", idleColor);
             }
             return;

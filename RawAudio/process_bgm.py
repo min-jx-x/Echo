@@ -77,3 +77,11 @@ w = np.linspace(0, 1, xs)[:, None]
 loop[:xs] = c[a:a + xs] * np.sqrt(w) + c[b:b + xs] * np.sqrt(1 - w)
 print("gc loop", round(t0, 3), "->", round(bestB, 3), "similarity", round(best, 3))
 save("bgm_gc.ogg", loop * 0.9)
+
+# 엔딩 (어두운 버전): Suno 로 만든 "Afterimage" (bgm_original/bgm_ending_dark.mp3, 3분 39초)
+#  분석: 앞 64초가 가장 조용하고 일정하다 (4초 평균 -14 ~ -16 dB). 뒤로 갈수록 커진다
+#  → 앞 40초만 쓴다. 볼륨 +6 dB. 0.5초 페이드인, 마지막 6초 페이드아웃 (엔딩 컷신 약 22초 + Enter 를 안 누르고 기다리는 경우 여유)
+d = load("bgm_ending_dark.mp3")
+d = d[:40 * SR].copy() * 2.0                      # +6 dB (엔딩에서 잘 안 들린다는 피드백)
+d = np.tanh(d / 0.89) * 0.89                      # 부드럽게 눌러 찢어지지 않게 (ffmpeg alimiter 대신)
+save("bgm_ending_dark.ogg", fade(d, 0.5, 6.0))

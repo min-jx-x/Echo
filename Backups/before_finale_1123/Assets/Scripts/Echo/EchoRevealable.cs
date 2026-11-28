@@ -1,0 +1,329 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+// 소리에 닿으면 "윤곽선"이 드러나는 물체
+// 보이는 부분을 여러 조각(자식 렌더러)으로 가지고 있고,
+// 소리가 닿은 지점 근처 조각의 테두리(모서리 선)만 희미하게 빛났다가 서서히 사라진다
+//
+// 표현 방법
+//  - 기본 상자 조각(벽, 문, 장치): LineRenderer 하나로 상자의 모서리 12개를 그린다 (+ 벽은 가로 격자선)
+//  - AI 로 만든 3D 모델(책상, 의자, 서버랙): 모델에서 "각진 모서리"만 골라 선(Lines) 메시를 만든다
+//    (두 면이 featureAngle 보다 크게 꺾이는 모서리 + 열린 가장자리. 평평한 면 안쪽의 대각선은 빠진다)
+// 선의 재질은 조명 영향을 받지 않는(Unlit) 반투명 더하기 재질이라 완전한 어둠에서도 보인다
+public class EchoRevealable : MonoBehaviour
+{
+    public Material glowMaterial;     // 선 재질 (빌더가 지정)
+    public float intensity = 0.8f;    // 선 밝기 (낮을수록 희미하다)
+    public float lineWidth = 0.02f;   // 선 굵기
+    public bool gridLines = true;     // 키 큰 상자 조각(벽, 문)에 가로 격자선을 더 그린다
+    public float gridIntensity = 0.45f;
+    public float featureAngle = 35f;  // 3D 모델에서 이 각도보다 크게 꺾이는 모서리만 선으로 그린다
+
+    // 파도처럼 보이게: 소리가 닿는 순간 밝게 번쩍했다가 pulseTime 만에 빠르게 어두워지고,
+    // 그 뒤에는 afterglow 비율의 희미한 잔상만 남았다가 서서히 사라진다
+    // → 밝은 띠가 파동의 앞부분을 따라 퍼져 나가고, 지나간 자리는 희미하게 기억된다
+    public float pulseTime = 0.3f;
+    public float afterglow = 0.2f;
+
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly Dictionary<Mesh, Mesh> edgeMeshCache = new Dictionary<Mesh, Mesh>(); // 같은 모델은 한 번만 계산
+
+    private Renderer[] parts;         // 조각들 (실제 물체)
+    private bool[] isModel;           // 조각이 3D 모델인지 (기본 상자가 아닌지)
+    private Renderer[] outlines;      // 조각마다 하나씩 만든 윤곽선 (상자: LineRenderer, 모델: 선 메시의 MeshRenderer)
+    private LineRenderer[] grids;     // 벽 조각의 가로 격자선 (없으면 null)
+    private float[] levels;           // 조각별 밝기 (1 = 막 소리가 닿음, 0 = 사라짐)
+    private float[] durations;
+    private float[] ages;             // 조각별로 마지막으로 소리가 닿은 뒤 지난 시간
+    private float[] peaks;            // 조각별 최대 밝기 (튕겨 돌아온 소리는 약하게 닿는다)
+    private Color[] colors;
+    private MaterialPropertyBlock block;
+
+    private void Awake()
+    {
+        block = new MaterialPropertyBlock();
+        parts = GetComponentsInChildren<MeshRenderer>(true);
+        isModel = new bool[parts.Length];
+        outlines = new Renderer[parts.Length];
+        grids = new LineRenderer[parts.Length];
+        levels = new float[parts.Length];
+        durations = new float[parts.Length];
+        ages = new float[parts.Length];
+        peaks = new float[parts.Length];
+        colors = new Color[parts.Length];
+
+        for (int i = 0; i < parts.Length; i++)
+        {
+            MeshFilter filter = parts[i].GetComponent<MeshFilter>();
+            Mesh mesh = filter != null ? filter.sharedMesh : null;
+            isModel[i] = mesh != null && mesh.vertexCount > 24; // 기본 상자는 꼭짓점 24개
+
+            if (isModel[i])
+            {
+                outlines[i] = CreateEdgeMesh(parts[i].transform, mesh);
+                continue;
+            }
+
+            outlines[i] = CreateOutline(parts[i].transform);
+
+            // 높이가 0.8 넘는 조각(벽, 문)만 격자선을 단다 (바닥, 구덩이, 발판은 제외)
+            if (gridLines && parts[i].bounds.size.z > 0.8f)
+            {
+                grids[i] = CreateOutline(parts[i].transform);
+                grids[i].positionCount = 10;
+                grids[i].widthMultiplier = lineWidth * 0.7f;
+            }
+        }
+    }
+
+    // 멀리서 내려다볼 때(엔딩 조망) 선이 끊겨 보이지 않게 굵게 한다 (모델의 선 메시는 1픽셀이라 그대로)
+    public void SetWidthScale(float scale)
+    {
+        if (outlines == null) return;
+        for (int i = 0; i < outlines.Length; i++)
+        {
+            LineRenderer line = outlines[i] as LineRenderer;
+            if (line != null) line.widthMultiplier = lineWidth * scale;
+            if (grids != null && grids[i] != null) grids[i].widthMultiplier = lineWidth * 0.7f * scale;
+        }
+    }
+
+    private LineRenderer CreateOutline(Transform part)
+    {
+        GameObject lineObject = new GameObject("Echo Outline");
+        lineObject.transform.SetParent(part, false);
+
+        LineRenderer line = lineObject.AddComponent<LineRenderer>();
+        line.sharedMaterial = glowMaterial;
+        line.useWorldSpace = true;
+        line.widthMultiplier = lineWidth;
+        line.numCornerVertices = 0;
+        line.shadowCastingMode = ShadowCastingMode.Off;
+        line.receiveShadows = false;
+        line.positionCount = 16;
+        line.enabled = false; // 평소에는 꺼 둔다
+        return line;
+    }
+
+    // 3D 모델용: 각진 모서리만 모은 선 메시를 모델과 같은 위치에 겹쳐 둔다
+    private Renderer CreateEdgeMesh(Transform part, Mesh source)
+    {
+        Mesh edges;
+        if (!edgeMeshCache.TryGetValue(source, out edges) || edges == null)
+        {
+            edges = BuildFeatureEdges(source, featureAngle);
+            edgeMeshCache[source] = edges;
+        }
+
+        GameObject edgeObject = new GameObject("Echo Edges");
+        edgeObject.transform.SetParent(part, false);
+        edgeObject.AddComponent<MeshFilter>().sharedMesh = edges;
+        MeshRenderer edgeRenderer = edgeObject.AddComponent<MeshRenderer>();
+        edgeRenderer.sharedMaterial = glowMaterial;
+        edgeRenderer.shadowCastingMode = ShadowCastingMode.Off;
+        edgeRenderer.receiveShadows = false;
+        edgeRenderer.enabled = false;
+        return edgeRenderer;
+    }
+
+    // 각진 모서리 찾기
+    // 1) 같은 위치의 꼭짓점을 하나로 합친다 (Unity 는 모서리에서 꼭짓점을 쪼개 두므로, 이웃 면을 찾으려면 필요)
+    // 2) 모서리(꼭짓점 두 개)마다 그 모서리를 공유하는 면들의 방향(법선)을 비교한다
+    // 3) 두 면이 angle 보다 크게 꺾이거나, 면이 하나뿐인 가장자리면 선으로 남긴다
+    private static Mesh BuildFeatureEdges(Mesh source, float angle)
+    {
+        Vector3[] vertices = source.vertices;
+        int[] triangles = source.triangles;
+
+        Dictionary<Vector3Int, int> weldIndex = new Dictionary<Vector3Int, int>();
+        List<Vector3> welded = new List<Vector3>();
+        int[] remap = new int[vertices.Length];
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            Vector3Int key = Vector3Int.RoundToInt(vertices[i] * 10000f);
+            int id;
+            if (!weldIndex.TryGetValue(key, out id))
+            {
+                id = welded.Count;
+                weldIndex[key] = id;
+                welded.Add(vertices[i]);
+            }
+            remap[i] = id;
+        }
+
+        Dictionary<long, Vector3> firstNormal = new Dictionary<long, Vector3>();
+        Dictionary<long, bool> isFeature = new Dictionary<long, bool>();
+        float cosLimit = Mathf.Cos(angle * Mathf.Deg2Rad);
+        int[] ends = new int[6];
+
+        for (int t = 0; t < triangles.Length; t += 3)
+        {
+            int a = remap[triangles[t]], b = remap[triangles[t + 1]], c = remap[triangles[t + 2]];
+            Vector3 normal = Vector3.Cross(welded[b] - welded[a], welded[c] - welded[a]).normalized;
+            ends[0] = a; ends[1] = b; ends[2] = b; ends[3] = c; ends[4] = c; ends[5] = a;
+            for (int e = 0; e < 6; e += 2)
+            {
+                int p = Mathf.Min(ends[e], ends[e + 1]);
+                int q = Mathf.Max(ends[e], ends[e + 1]);
+                long key = ((long)p << 32) | (uint)q;
+                Vector3 other;
+                if (firstNormal.TryGetValue(key, out other))
+                {
+                    isFeature[key] = Vector3.Dot(other, normal) < cosLimit; // 두 번째 면: 꺾인 각도로 판정
+                }
+                else
+                {
+                    firstNormal[key] = normal;
+                    isFeature[key] = true; // 아직 면이 하나뿐 = 가장자리 (두 번째 면이 나오면 다시 판정)
+                }
+            }
+        }
+
+        List<int> lineIndices = new List<int>();
+        foreach (KeyValuePair<long, bool> edge in isFeature)
+        {
+            if (edge.Value)
+            {
+                lineIndices.Add((int)(edge.Key >> 32));
+                lineIndices.Add((int)(edge.Key & 0xffffffff));
+            }
+        }
+
+        Mesh lines = new Mesh();
+        lines.name = source.name + " (echo edges)";
+        lines.indexFormat = welded.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+        lines.SetVertices(welded);
+        lines.SetIndices(lineIndices, MeshTopology.Lines, 0);
+        lines.RecalculateBounds();
+        return lines;
+    }
+
+    // point 에서 radius 안에 있는 조각의 윤곽선을 color 로 켜고, duration 동안 서서히 사라지게 한다
+    // strength: 닿는 세기 (1 = 처음 퍼져 나가는 소리, 튕겨 돌아온 소리는 더 약하게)
+    //  지금 이미 그보다 밝게 빛나고 있는 조각은 건드리지 않는다 → 약한 반사음이 밝은 파도를 덮어쓰지 않는다
+    public void Reveal(Vector2 point, Color color, float radius, float duration, float strength = 1f)
+    {
+        for (int i = 0; i < parts.Length; i++)
+        {
+            // 숨겨진 조각(예: 꺼진 다리, 깨진 유리)은 드러내지 않는다
+            if (!parts[i].enabled)
+            {
+                continue;
+            }
+
+            // 조각의 영역(Bounds)과 소리 지점 사이의 바닥 평면 거리
+            Bounds bounds = parts[i].bounds;
+            float dx = Mathf.Max(bounds.min.x - point.x, 0f, point.x - bounds.max.x);
+            float dy = Mathf.Max(bounds.min.y - point.y, 0f, point.y - bounds.max.y);
+            if (dx * dx + dy * dy > radius * radius)
+            {
+                continue;
+            }
+
+            if (levels[i] > 0f && Brightness(i) >= strength)
+            {
+                continue;
+            }
+
+            if (!isModel[i])
+            {
+                SetBoxEdges((LineRenderer)outlines[i], parts[i].transform); // 높이가 변하거나 도는 물체도 있으니 켤 때마다 다시 잡는다
+            }
+            levels[i] = 1f;
+            ages[i] = 0f;
+            peaks[i] = strength;
+            durations[i] = Mathf.Max(0.1f, duration);
+            colors[i] = color;
+            outlines[i].enabled = true;
+            if (grids[i] != null)
+            {
+                SetGridRings(grids[i], parts[i].transform);
+                grids[i].enabled = true;
+            }
+            ApplyLine(i);
+        }
+    }
+
+    private void Update()
+    {
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (levels[i] <= 0f)
+            {
+                continue;
+            }
+
+            levels[i] = Mathf.Max(0f, levels[i] - Time.deltaTime / durations[i]);
+            ages[i] += Time.deltaTime;
+            if (levels[i] <= 0f)
+            {
+                outlines[i].enabled = false;
+                if (grids[i] != null) grids[i].enabled = false;
+            }
+            else
+            {
+                ApplyLine(i);
+            }
+        }
+    }
+
+    // 밝기 = 번쩍임(닿은 직후 빠르게 줄어듦) + 희미한 잔상(전체 시간 동안 서서히 줄어듦)
+    private float Brightness(int i)
+    {
+        float pulse = Mathf.Exp(-ages[i] / pulseTime);
+        return peaks[i] * (afterglow * levels[i] * levels[i] + (1f - afterglow) * pulse);
+    }
+
+    private void ApplyLine(int i)
+    {
+        float fade = Brightness(i);
+        Color color = colors[i] * intensity;
+        color.a = fade;
+
+        outlines[i].GetPropertyBlock(block);
+        block.SetColor(BaseColorId, color);
+        outlines[i].SetPropertyBlock(block);
+
+        if (grids[i] != null)
+        {
+            Color gridColor = colors[i] * intensity * gridIntensity;
+            gridColor.a = fade;
+            grids[i].GetPropertyBlock(block);
+            block.SetColor(BaseColorId, gridColor);
+            grids[i].SetPropertyBlock(block);
+        }
+    }
+
+    // 벽 둘레를 1/3, 2/3 높이에서 한 바퀴씩 도는 가로선 두 줄 (사이는 모서리를 따라 올라간다)
+    private static void SetGridRings(LineRenderer line, Transform part)
+    {
+        Vector3[] points = new Vector3[10];
+        float[] heights = { 0.5f - 1f / 3f, 0.5f - 2f / 3f }; // 로컬 z: +0.5 = 바닥, -0.5 = 위
+        Vector2[] corners = { new Vector2(-0.5f, -0.5f), new Vector2(0.5f, -0.5f), new Vector2(0.5f, 0.5f), new Vector2(-0.5f, 0.5f), new Vector2(-0.5f, -0.5f) };
+        for (int ring = 0; ring < 2; ring++)
+        {
+            for (int k = 0; k < 5; k++)
+            {
+                points[ring * 5 + k] = part.TransformPoint(new Vector3(corners[k].x, corners[k].y, heights[ring]));
+            }
+        }
+        line.SetPositions(points);
+    }
+
+    // 상자의 모서리 12개를 한 붓 그리기로 잇는다 (점 16개)
+    // 조각(기본 상자)의 꼭짓점 8개를 실제 위치로 바꿔서 쓰므로, 돌아간 물체도 정확한 모양이 나온다
+    private static void SetBoxEdges(LineRenderer line, Transform part)
+    {
+        Vector3 b0 = part.TransformPoint(new Vector3(-0.5f, -0.5f, 0.5f));
+        Vector3 b1 = part.TransformPoint(new Vector3(0.5f, -0.5f, 0.5f));
+        Vector3 b2 = part.TransformPoint(new Vector3(0.5f, 0.5f, 0.5f));
+        Vector3 b3 = part.TransformPoint(new Vector3(-0.5f, 0.5f, 0.5f));
+        Vector3 t0 = part.TransformPoint(new Vector3(-0.5f, -0.5f, -0.5f));
+        Vector3 t1 = part.TransformPoint(new Vector3(0.5f, -0.5f, -0.5f));
+        Vector3 t2 = part.TransformPoint(new Vector3(0.5f, 0.5f, -0.5f));
+        Vector3 t3 = part.TransformPoint(new Vector3(-0.5f, 0.5f, -0.5f));
+
+        line.SetPositions(new[] { b0, b1, b2, b3, b0, t0, t1, t2, t3, t0, t1, b1, b2, t2, t3, b3 });
+    }
+}

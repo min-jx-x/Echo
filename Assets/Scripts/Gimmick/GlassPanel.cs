@@ -26,7 +26,7 @@ public class GlassPanel : MonoBehaviour, ISoundReceiver
         bool hasBounds = false;
         foreach (Renderer part in GetComponentsInChildren<Renderer>())
         {
-            if (part.name.StartsWith("Frame")) continue; // 창틀은 남는다 (깨진 창)
+            if (part.name.StartsWith("Frame")) { part.enabled = true; continue; } // 창틀은 남는다 (깨진 창)
             if (!hasBounds) { glassBounds = part.bounds; hasBounds = true; }
             else glassBounds.Encapsulate(part.bounds);
             part.enabled = false;

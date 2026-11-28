@@ -35,7 +35,7 @@ public class SignalLine : MonoBehaviour
         signal.line.sharedMaterial = material;
         signal.line.useWorldSpace = true;
         signal.line.positionCount = 2;
-        signal.line.widthMultiplier = 0.07f;
+        signal.line.widthMultiplier = 0.035f; // 센서 → 다리 신호선도 얇게
         signal.line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         signal.line.receiveShadows = false;
         signal.line.SetPosition(0, signal.from);

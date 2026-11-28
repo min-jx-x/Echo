@@ -23,6 +23,7 @@ public class GameManager : MonoBehaviour
     public AudioClip gameOverClip;    // GC 에게 삭제됨 (디지털 소리가 깨지며 꺼진다)
 
     private int fragmentsCollected;
+    public int FragmentsCollected { get { return fragmentsCollected; } }
 
     private Coroutine noticeRoutine;
 

@@ -51,6 +51,11 @@ public class PlayerController : MonoBehaviour
         {
             return; // 일시정지 중: 손뼉, 점프 입력을 받지 않는다
         }
+        if (StageMonologue.IsReading)
+        {
+            playerRigidbody.linearVelocity = Vector2.zero; // 스테이지 제목과 독백을 읽는 동안은 멈춰 있는다 (둘러보기만 가능)
+            return;
+        }
 
         // 떨어지는 중에는 아무것도 못 한다
         if (IsFalling)
@@ -111,8 +116,13 @@ public class PlayerController : MonoBehaviour
         {
             interactPrompt.text = nearby != null ? nearby.PromptText : "";
         }
-        if (keyboard.eKey.wasPressedThisFrame && nearby != null)
+        if (keyboard.eKey.wasPressedThisFrame && nearby != null && !string.IsNullOrEmpty(nearby.PromptText))
         {
+            if (FirstPersonHands.instance != null)
+            {
+                if (nearby is SoundReflector) FirstPersonHands.instance.Turn(); // 반사판: 손을 뻗어 손목을 돌린다
+                else FirstPersonHands.instance.Press();                         // 버튼 등: 앞으로 민다
+            }
             nearby.Interact(this);
         }
 
@@ -191,6 +201,31 @@ public class PlayerController : MonoBehaviour
             echo.RefillFreeze();
         }
 
+        StartCoroutine(FallRoutine());
+    }
+
+    // 체크포인트(Checkpoint)가 호출: 떨어지거나 지워지면 여기로 돌아온다
+    public void SetSpawn(Vector2 position)
+    {
+        spawnPosition = position;
+    }
+
+    // GC 에 지워졌을 때 (종합 맵): 스테이지를 처음부터 다시 하지 않고 마지막 체크포인트로 돌아온다
+    public void Respawn(string message, AudioClip clip = null)
+    {
+        if (IsFalling)
+        {
+            return;
+        }
+        if (GameManager.instance != null)
+        {
+            GameManager.instance.ShowNotice(message, new Color(1f, 0.35f, 0.35f));
+        }
+        Sfx.Play(clip != null ? clip : fallClip); // GC 에 지워졌으면 디지털로 깨지는 소리
+        if (echo != null)
+        {
+            echo.RefillFreeze();
+        }
         StartCoroutine(FallRoutine());
     }
 

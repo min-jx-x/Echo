@@ -17,11 +17,24 @@ public class SoundReflector : MonoBehaviour, IInteractable
     //  - 3초마다 스스로 희미하게 깜빡여서 어둠 속에서도 위치를 알 수 있다
     public Vector2 previewIncoming = Vector2.up; // 이 반사판에 소리가 들어오는 방향 (빌더가 지정)
     public float beaconInterval = 3f;
-    public float previewDistance = 2.5f;   // 이 거리 안으로 다가가면 E 를 누르지 않아도 궤적이 보인다
-    private float nextNearPreviewTime;
+    public SoundSensor[] linkedSensors = new SoundSensor[0]; // 이 반사판이 맞히는 센서 (빌더가 지정)
+
+    // 연결된 센서가 모두 작동했으면 할 일을 마쳤다: 더 이상 빛줄기·미리보기·깜빡임을 내지 않는다 (선이 계속 떠서 정신없다는 피드백)
+    public bool IsDone
+    {
+        get
+        {
+            if (linkedSensors == null || linkedSensors.Length == 0) return false;
+            foreach (SoundSensor sensor in linkedSensors)
+            {
+                if (sensor != null && !sensor.IsActivated) return false;
+            }
+            return true;
+        }
+    }
     private PlayerController player;
 
-    public string PromptText { get { return "E  돌리기"; } }
+    public string PromptText { get { return "E  반사판 돌리기"; } }
 
     private float shownAngle;       // 화면에 보이는 각도 (목표 각도까지 부드럽게 따라간다)
     private bool previewPending;
@@ -55,7 +68,12 @@ public class SoundReflector : MonoBehaviour, IInteractable
             shownAngle = Mathf.MoveTowardsAngle(shownAngle, angle, turnSpeed * Time.deltaTime);
             ApplyRotation();
         }
-        else if (previewPending)
+        if (IsDone)
+        {
+            previewPending = false;
+            return;
+        }
+        if (previewPending && Mathf.Abs(Mathf.DeltaAngle(shownAngle, angle)) <= 0.01f)
         {
             previewPending = false;
             if (echo != null)
@@ -64,13 +82,7 @@ public class SoundReflector : MonoBehaviour, IInteractable
             }
         }
 
-        // 가까이 있으면 1.2초마다 미리보기 줄기
-        if (player != null && echo != null && Time.time >= nextNearPreviewTime
-            && Vector2.Distance(player.transform.position, transform.position) < previewDistance)
-        {
-            nextNearPreviewTime = Time.time + 1.2f;
-            Preview(false);
-        }
+        // (가까이 가면 저절로 뜨던 미리보기 줄기는 뺐다: E 로 돌린 직후에만 보인다. 계속 떠 있어서 어지럽다는 피드백)
 
         if (Time.time >= nextBeaconTime)
         {

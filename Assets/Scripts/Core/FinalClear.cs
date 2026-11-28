@@ -3,27 +3,23 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// 마지막 스테이지 클리어 연출: 인트로에서 "모니터 속으로 빨려 들어간 것"의 반대
-//  1) 플레이어 자리에서 하얀 파동이 방 전체로 퍼지며, 지나온 방의 윤곽이 전부 켜진다 (렌더러 재구성)
-//  2) 시점이 몸을 떠나 천장 위로 빠져나가며, 밝게 빛나는 방 전체를 내려다본다
-//  3) 화면이 하얗게 번지며 → 엔딩(실습실, 모니터 밖으로 빠져나오는 장면)으로 이어진다
+// 마지막 스테이지 클리어 연출: 스테이지 0 의 "떨어져 들어옴"을 거꾸로 돌린다
+//  1) 탈출 버튼을 밟으면 하얀 파동이 퍼지고, GC 가 멈춘다
+//  2) 시점이 위로 끌려 올라가며 화각이 넓게 일그러지고, 몸이 비틀린다 (점점 빨라짐)
+//  3) 화면이 하얗게 덮이며 → 실습실 엔딩 (모니터가 나를 뱉어낸다)
 public class FinalClear : MonoBehaviour
 {
     public EchoSystem echo;
     public Camera cam;
     public Vector3 roomCenter;
-    public GameObject ceiling;           // 위에서 내려다볼 때 가리지 않게 끈다
+    public GameObject ceiling;           // 끌려 올라가는 동안 방이 아래로 보이게 끈다
     public Image whiteout;               // 마지막에 화면을 덮는 흰 판
     public Text subtitle;
     public AudioClip successClip;
+    public AudioClip whooshClip;         // 끌려 올라가는 바람 소리
     public string nextScene;
-    public GameObject[] pastRooms = new GameObject[0]; // 지금까지의 방 (스테이지 0 부터, 처음엔 꺼져 있다)
-    public Vector3[] roomCenters = new Vector3[0];
-    public Vector3 overviewCenter;       // 모든 방의 가운데
-    public float overviewPitch = 50f;    // 내려다보는 각도 (수평에서 아래로)
-    public Vector2 overviewMin;          // 모든 방을 감싸는 영역 (바닥 평면)
-    public Vector2 overviewMax;
-    public float lineScale = 3.5f;       // 조망할 때 윤곽선 굵기 배율
+    public float riseHeight = 14f;
+    public float riseTime = 2.4f;
 
     private bool playing;
 
@@ -39,120 +35,92 @@ public class FinalClear : MonoBehaviour
 
     private IEnumerator Sequence()
     {
-        Vector2 origin = cam != null ? (Vector2)cam.transform.position : Vector2.zero;
+        PlayerController player = FindAnyObjectByType<PlayerController>();
+        FirstPersonCamera fps = cam != null ? cam.GetComponent<FirstPersonCamera>() : null;
+        Vector2 origin = player != null ? (Vector2)player.transform.position : (Vector2)roomCenter;
         Color white = new Color(0.85f, 0.95f, 1f);
 
-        // 1) 렌더러 재구성: 하얀 고리가 플레이어에게서 방 끝까지 퍼진다
-        Say("마지막 데이터 조각이 맞춰진다.");
+        // GC 와 긴장감을 멈춘다
+        foreach (GarbageCollector gc in FindObjectsByType<GarbageCollector>(FindObjectsSortMode.None))
+        {
+            gc.StopAllCoroutines();
+            foreach (AudioSource source in gc.GetComponents<AudioSource>()) source.Stop();
+            foreach (Transform drone in gc.drones)
+            {
+                if (drone == null) continue;
+                AudioSource hum = drone.GetComponent<AudioSource>();
+                if (hum != null) hum.Stop(); // 드론 비행음도 끈다
+            }
+            gc.enabled = false;
+        }
+        Ambience.tension = 0f;
+        if (player != null) player.isControlled = false;
+        HideHud();
+
+        // 1) 탈출 경로가 열린다
+        Say("탈출 경로 확보.");
         Sfx.Play(successClip);
         FirstPersonCamera.Shake(0.8f, 0.6f);
-        if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.3f, 0.6f);
         if (echo != null) echo.RewardPulse(origin);
-        for (float r = 0.5f; r <= 14f; r += 0.7f)
+        for (float r = 0.5f; r <= 10f; r += 0.8f)
         {
-            if (echo != null) echo.Flash(origin, r, white, 8f, 1f);
-            yield return new WaitForSeconds(0.05f);
+            if (echo != null) echo.Flash(origin, r, white, 6f, 1f);
+            yield return new WaitForSeconds(0.04f);
         }
-        yield return new WaitForSeconds(0.4f);
+        yield return new WaitForSeconds(0.5f);
 
-        // 2) 몸을 떠나 뒤로, 위로 빠져나간다 → 지금까지 지나온 방들이 50도 각도로 한눈에 보인다
-        Say("[SYSTEM] Rebuilding renderer...");
-        FirstPersonCamera fps = cam.GetComponent<FirstPersonCamera>();
-        if (fps != null) fps.enabled = false;
+        // 1-1) 잠깐 정적: 올라가기 전에 혼잣말을 읽을 시간
+        Say("끝인가..?");
+        yield return new WaitForSeconds(1.6f);
+
+        // 2) 위로 끌려 올라간다 (SpawnDrop 의 반대: 처음엔 천천히, 끝에 확)
         if (ceiling != null) ceiling.SetActive(false);
-        cam.transform.SetParent(null, true);
-        cam.farClipPlane = Mathf.Max(cam.farClipPlane, 200f);
-        foreach (GameObject room in pastRooms)
+        Sfx.Play(whooshClip);
+        float startFov = cam != null ? cam.fieldOfView : 60f;
+        float startPitch = fps != null ? fps.pitch : 0f;
+        float nextReveal = 0f;
+        for (float t = 0f; t < riseTime; t += Time.deltaTime)
         {
-            if (room != null) room.SetActive(true); // 아직 어둡다 (윤곽은 소리/빛이 닿아야 보인다)
-        }
-
-        // 북쪽을 바라보며 수평에서 overviewPitch 도 아래를 본다 (-Z 가 위, +Z 가 아래)
-        float pitch = overviewPitch * Mathf.Deg2Rad;
-        Vector3 forward = new Vector3(0f, Mathf.Cos(pitch), Mathf.Sin(pitch));
-        Quaternion endRotation = Quaternion.LookRotation(forward, Vector3.back);
-        Vector3 startPosition = cam.transform.position;
-        Quaternion startRotation = cam.transform.rotation;
-        float startFov = cam.fieldOfView;
-        Vector3 endPosition = FitOverview(forward, endRotation, 50f); // 모든 방이 화면에 꼭 맞게 들어오는 거리
-        cam.transform.position = startPosition;
-        cam.transform.rotation = startRotation;
-        cam.fieldOfView = startFov;
-        foreach (EchoRevealable revealable in FindObjectsByType<EchoRevealable>(FindObjectsSortMode.None))
-        {
-            revealable.SetWidthScale(lineScale);
-        }
-        float rise = 3.4f;
-        for (float t = 0f; t < rise; t += Time.deltaTime)
-        {
-            float k = t / rise;
-            float ease = k < 0.5f ? 4f * k * k * k : 1f - Mathf.Pow(-2f * k + 2f, 3f) / 2f; // 천천히 → 빠르게 → 천천히
-            cam.transform.position = Vector3.Lerp(startPosition, endPosition, ease);
-            cam.transform.rotation = Quaternion.Slerp(startRotation, endRotation, Mathf.SmoothStep(0f, 1f, k));
-            cam.fieldOfView = Mathf.Lerp(startFov, 50f, ease);
-            if (Mathf.Repeat(t, 0.5f) < Time.deltaTime && echo != null)
+            float k = t / riseTime;
+            float ease = k * k * k;
+            if (fps != null)
             {
-                echo.Flash(roomCenter, 9f, white, 10f, 1f); // 마지막 방은 계속 빛난다
+                fps.extraHeight = riseHeight * ease;
+                fps.pitch = Mathf.Lerp(startPitch, -70f, Mathf.SmoothStep(0f, 1f, Mathf.Min(1f, k * 2.5f))); // 발밑으로 멀어지는 방을 내려다본다
+                fps.extraRoll = 35f * ease + Mathf.Sin(t * 28f) * 2f * k;
+            }
+            if (cam != null) cam.fieldOfView = Mathf.Lerp(startFov, 140f, ease);
+            if (GlitchOverlay.instance != null) GlitchOverlay.instance.dangerLevel = k * 0.6f;
+            if (whiteout != null) whiteout.color = new Color(1f, 1f, 1f, Mathf.InverseLerp(0.55f, 1f, k));
+            if (echo != null && t >= nextReveal)
+            {
+                nextReveal = t + 0.15f;
+                echo.Flash(origin, 3f + k * 12f, white, 1.2f, 1f); // 아래 방 윤곽이 작아지며 빛난다
             }
             yield return null;
         }
-
-        // 지나온 방이 처음 방부터 차례로 켜진다 (스테이지 0 → 1 → ... → 지금)
         Say("");
-        for (int i = 0; i < roomCenters.Length; i++)
-        {
-            if (echo != null) echo.Flash(roomCenters[i], 9f, white, 10f, 1f);
-            Sfx.Play(successClip, 0.25f);
-            yield return new WaitForSeconds(0.45f);
-        }
-        if (echo != null) echo.Flash(overviewCenter, 60f, Color.white, 10f, 1f);
-        yield return new WaitForSeconds(0.8f);
-        Say("눈이 부시다.");
-        yield return new WaitForSeconds(1.6f);
-
-        // 3) 하얗게 번진다 → 엔딩
-        for (float t = 0f; t < 1.2f; t += Time.deltaTime)
-        {
-            if (whiteout != null) whiteout.color = new Color(1f, 1f, 1f, t / 1.2f);
-            cam.transform.position -= cam.transform.forward * Time.deltaTime * 6f; // 더 뒤로
-            yield return null;
-        }
         if (whiteout != null) whiteout.color = Color.white;
-        yield return new WaitForSeconds(0.3f);
+        if (GlitchOverlay.instance != null) GlitchOverlay.instance.dangerLevel = 0f;
+        yield return new WaitForSeconds(0.4f);
         SceneManager.LoadScene(nextScene);
     }
 
-    // 카메라를 그 각도로 두고, 모든 방의 모서리(바닥과 벽 위)가 화면 안(여백 4%)에 들어오는 가장 가까운 거리를 찾는다
-    private Vector3 FitOverview(Vector3 forward, Quaternion rotation, float fov)
+    // 탈출 순간 화면 글자(조작 안내, 1·2·3 소리, 퀘스트, LOAD, 구역 이름 등)를 전부 지운다. 자막과 흰 화면만 남긴다
+    private void HideHud()
     {
-        cam.transform.rotation = rotation;
-        cam.fieldOfView = fov;
-        Vector3[] corners = new Vector3[8];
-        int n = 0;
-        foreach (float z in new[] { 0f, -2.2f })
+        if (echo != null)
         {
-            corners[n++] = new Vector3(overviewMin.x, overviewMin.y, z);
-            corners[n++] = new Vector3(overviewMax.x, overviewMin.y, z);
-            corners[n++] = new Vector3(overviewMin.x, overviewMax.y, z);
-            corners[n++] = new Vector3(overviewMax.x, overviewMax.y, z);
+            echo.allowFrequency = false; // 매 프레임 소리 표시를 다시 켜지 않게
+            echo.useOverload = false;    // LOAD 게이지도
         }
-        Vector3 center = new Vector3((overviewMin.x + overviewMax.x) * 0.5f, (overviewMin.y + overviewMax.y) * 0.5f, -1.1f);
-        for (float distance = 8f; distance < 150f; distance += 0.5f)
+        Transform canvas = subtitle != null ? subtitle.canvas.transform : null;
+        if (canvas == null) return;
+        foreach (Transform child in canvas)
         {
-            cam.transform.position = center - forward * distance;
-            bool fits = true;
-            foreach (Vector3 corner in corners)
-            {
-                Vector3 v = cam.WorldToViewportPoint(corner);
-                if (v.z <= 0f || v.x < 0.04f || v.x > 0.96f || v.y < 0.04f || v.y > 0.96f)
-                {
-                    fits = false;
-                    break;
-                }
-            }
-            if (fits) return cam.transform.position;
+            if (child == subtitle.transform || (whiteout != null && child == whiteout.transform)) continue;
+            child.gameObject.SetActive(false);
         }
-        return center - forward * 40f;
     }
 
     private void Say(string line)

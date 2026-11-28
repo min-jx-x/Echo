@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// 엔딩 컷신: 인트로의 반대. 모니터 속에서 빠져나와 의자에 앉은 시점으로 돌아온다
+// 엔딩 컷신: 인트로의 반대. 모니터가 나를 뱉어내 의자로 떨어진다
 // 실습실에는 아침 햇살, 모니터에는 "Build succeeded" 와 완성된 게임의 제목, 만든 사람
 public class EndingCutscene : MonoBehaviour
 {
@@ -17,6 +17,9 @@ public class EndingCutscene : MonoBehaviour
     public string credit;               // 모니터에 마지막으로 뜨는 이름 · 학번
     public string nextScene;
     public AudioClip successClip;       // AI 효과음 (없으면 무음)
+    public AudioClip whooshClip;        // 모니터가 뱉어낼 때 바람 소리
+    public AudioClip thudClip;          // 의자로 떨어질 때 쿵
+    public AudioClip clapClip;          // 마지막에 습관처럼 쳐 보는 손뼉
 
     private bool leaving;
 
@@ -36,45 +39,75 @@ public class EndingCutscene : MonoBehaviour
         }
     }
 
+    private const string Clock = "[ 06:12 AM ]\n"; // 모니터 구석 시계: 인트로 03:00 → 밤새 갇혀 있었다
+
     private IEnumerator Play()
     {
-        // 1) 모니터 속(화면 바로 앞)에서 시작해 의자로 빠져나온다. 암전이 걷힌다
+        // 1) 모니터가 나를 뱉어낸다: 하얀 화면 속, 화면 바로 앞에서 → 의자 뒤까지 확 튕겨 나왔다가 → 의자로 쿵
         Vector3 inside = Vector3.Lerp(seatPosition, screenPoint, 0.97f);
+        Vector3 away = seatPosition - screenPoint;
+        Vector3 overshoot = seatPosition + away.normalized * 0.35f + Vector3.back * 0.25f; // 의자보다 살짝 뒤, 살짝 위 (-Z 가 위)
         Quaternion look = cam.transform.rotation;
         cam.transform.position = inside;
-        cam.fieldOfView = 30f;
-        screenText.text = "[SYSTEM] Renderer restored.";
-        // 마지막 스테이지가 하얗게 번지며 끝났으므로, 하얀 화면에서 시작해 걷힌다
-        Color fadeFrom = Color.white;
-        blackout.color = fadeFrom;
+        cam.fieldOfView = 140f;
+        screenText.text = Clock + "[SYSTEM] Ejecting user...";
+        blackout.color = Color.white;
+        yield return new WaitForSeconds(0.35f);
 
-        float pull = 2.8f;
-        for (float t = 0f; t < pull; t += Time.deltaTime)
+        if (whooshClip != null) AudioSource.PlayClipAtPoint(whooshClip, cam.transform.position, 0.8f);
+        float spit = 0.55f;
+        for (float t = 0f; t < spit; t += Time.deltaTime)
         {
-            float k = t / pull;
-            float ease = 1f - (1f - k) * (1f - k) * (1f - k); // 처음엔 확, 끝은 천천히 (인트로의 반대)
-            cam.transform.position = Vector3.Lerp(inside, seatPosition, ease);
-            cam.transform.rotation = look;
-            cam.fieldOfView = Mathf.Lerp(30f, 60f, ease);
-            blackout.color = new Color(fadeFrom.r, fadeFrom.g, fadeFrom.b, 1f - Mathf.InverseLerp(0f, 0.5f, k));
+            float k = t / spit;
+            float ease = 1f - (1f - k) * (1f - k) * (1f - k) * (1f - k); // 확 튀어나온다
+            cam.transform.position = Vector3.Lerp(inside, overshoot, ease);
+            cam.transform.rotation = look * Quaternion.Euler(0f, 0f, 25f * (1f - ease));
+            cam.fieldOfView = Mathf.Lerp(140f, 60f, ease);
+            blackout.color = new Color(1f, 1f, 1f, 1f - Mathf.InverseLerp(0f, 0.6f, k));
             if (GlitchOverlay.instance != null) GlitchOverlay.instance.dangerLevel = 1f - k;
             yield return null;
         }
+        // 의자로 떨어진다
+        for (float t = 0f; t < 0.18f; t += Time.deltaTime)
+        {
+            float k = t / 0.18f;
+            cam.transform.position = Vector3.Lerp(overshoot, seatPosition, k * k);
+            yield return null;
+        }
+        cam.transform.position = seatPosition;
+        cam.transform.rotation = look;
+        cam.fieldOfView = 60f;
         blackout.color = new Color(0f, 0f, 0f, 0f);
         if (GlitchOverlay.instance != null) GlitchOverlay.instance.dangerLevel = 0f;
+        if (thudClip != null) AudioSource.PlayClipAtPoint(thudClip, cam.transform.position);
+        screenText.text = Clock + "[SYSTEM] Renderer restored.";
+        for (float t = 0f; t < 0.45f; t += Time.deltaTime)
+        {
+            float amount = 0.06f * (1f - t / 0.45f);
+            cam.transform.position = seatPosition + (Vector3)Random.insideUnitCircle * amount + Vector3.forward * amount * Random.Range(-1f, 1f);
+            yield return null;
+        }
+        cam.transform.position = seatPosition;
+        yield return new WaitForSeconds(0.6f);
 
         // 2) 아침. 모니터에 빌드 성공
         yield return Say("...돌아왔다.", 2f);
         if (successClip != null) AudioSource.PlayClipAtPoint(successClip, cam.transform.position);
-        yield return TypeScreen("[SYSTEM] Renderer restored.\n> Build succeeded.  0 errors, 0 warnings\n", 1.2f);
-        if (GameProgress.MemosFound >= GameProgress.MemoCount) yield return Say("메모를 전부 찾았다. ...마감 사흘 전의 나에게, 수고했다.", 3f);
-        yield return Say("창밖이 밝아 온다. 빌드는 성공했다.", 2.5f);
+        yield return TypeScreen(Clock + "[SYSTEM] Renderer restored.\n> Build succeeded.  0 errors, 0 warnings\n", 1.2f);
+        if (GameProgress.MemosFound >= GameProgress.MemoCount) yield return Say("메모를 전부 찾았다.", 2f);
+        yield return Say("꿈이었을까.", 2.2f);
 
         // 3) 완성된 게임의 제목과 만든 사람
-        yield return TypeScreen("[SYSTEM] Renderer restored.\n> Build succeeded.  0 errors, 0 warnings\n> Hidden memos: " + GameProgress.MemosFound + " / " + GameProgress.MemoCount
+        yield return TypeScreen(Clock + "[SYSTEM] Renderer restored.\n> Build succeeded.  0 errors, 0 warnings\n> Hidden memos: " + GameProgress.MemosFound + " / " + GameProgress.MemoCount
             + "\n> Claps: " + PlaytestLog.totalClaps + "   Time: " + Mathf.FloorToInt(PlaytestLog.totalTime / 60f) + ":" + Mathf.FloorToInt(PlaytestLog.totalTime % 60f).ToString("00")
             + "\n\n        E C H O\n\n   " + credit, 1.5f);
         yield return Say("플레이해 주셔서 감사합니다", 3.5f);
+
+        // 3-1) 이상한 경험의 여운: 습관처럼 손뼉을 한 번 쳐 본다. 실습실은 그냥 실습실이다
+        yield return new WaitForSeconds(0.6f);
+        if (clapClip != null) AudioSource.PlayClipAtPoint(clapClip, cam.transform.position, 0.7f);
+        yield return new WaitForSeconds(0.9f);
+        yield return Say("...손바닥이 아직 얼얼하다.", 2.8f);
 
         // 4) 암전 → 타이틀
         for (float t = 0f; t < 1.2f; t += Time.deltaTime)

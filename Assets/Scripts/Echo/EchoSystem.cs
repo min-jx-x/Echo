@@ -66,11 +66,14 @@ public class EchoSystem : MonoBehaviour
     // 굳히기 횟수 제한 (-1 이면 무제한). 떨어지면 다시 채워진다
     public int freezeCharges = -1;
     public bool allowFreeze = false;
+    public Rect[] freezeAreas = new Rect[0]; // 비어 있지 않으면 이 영역 안의 소리만 굳는다 (종합 맵: 굳은 소리 구역만)
     private int clapId;                    // 몇 번째 손뼉인지 (물체 반향음이 손뼉마다 한 번씩만 울리게)       // 소리 굳히기를 쓸 수 있는 스테이지인지 (빌더가 스테이지 2 에서만 켠다)
     private int freezeLeft;
 
     // 소리 파일 (AI 로 만든 효과음. 빌더가 Assets/Audio 에서 찾아 연결한다. 없으면 소리 없이 동작)
     public AudioClip clapClip;
+    public AudioClip humClip; // (이름은 예전 그대로) 낮은 소리 = 발 구르기 "쿵"  /              // 4단계 저음: 허밍 "음~" (손뼉이 어떻게 저음이 되냐는 피드백 → 실제로 다른 소리를 낸다)
+    public AudioClip whistleClip; // 높은 소리 = 손가락 튕기기 "딱"  /          // 4단계 고음: 휘파람
     public AudioClip footstepClip;
     public AudioClip overloadClip;   // 과부하 (AI 효과음)
     public AudioClip freezeClip;     // 소리 굳히기 (AI 효과음)
@@ -166,7 +169,15 @@ public class EchoSystem : MonoBehaviour
         PlaytestLog.Clap();
         SpawnRipple(origin);
         SoundFrequency current = allowFrequency ? frequency : SoundFrequency.Mid;
-        PlayVoice(clapClip, 1f, current == SoundFrequency.Low ? 0.7f : current == SoundFrequency.High ? 1.5f : 1f);
+        if (current == SoundFrequency.Low && humClip != null) PlayVoice(humClip, 1f, 1f);
+        else if (current == SoundFrequency.High && whistleClip != null) PlayVoice(whistleClip, 1f, 1f);
+        else PlayVoice(clapClip, 1f, current == SoundFrequency.Low ? 0.7f : current == SoundFrequency.High ? 1.5f : 1f);
+        if (FirstPersonHands.instance != null)
+        {
+            // 1인칭 손 동작 (손뼉 / 손가락 튕기기 / 발 구르기는 화면 쿵). 손 윤곽은 지금 소리 색으로 빛난다
+            Color handColor = current == SoundFrequency.Low ? lowColor : current == SoundFrequency.High ? highColor : midColor;
+            FirstPersonHands.instance.Play(current, handColor);
+        }
         switch (current)
         {
             case SoundFrequency.Low:
@@ -250,7 +261,8 @@ public class EchoSystem : MonoBehaviour
 
         if (heatFill != null)
         {
-            heatFill.transform.parent.gameObject.SetActive(true);
+            // 평소(부하 거의 없음)에는 숨긴다: 연타할 때만 나타난다 (화면이 복잡하다는 피드백)
+            heatFill.transform.parent.gameObject.SetActive(IsOverloaded || heat > 0.3f);
             heatFill.rectTransform.localScale = new Vector3(Mathf.Clamp01(heat), 1f, 1f);
             Color color = Color.Lerp(new Color(0.6f, 0.75f, 1f, 0.7f), new Color(1f, 0.3f, 0.3f, 0.9f), heat);
             if (IsOverloaded && Mathf.Repeat(Time.time * 6f, 1f) < 0.5f)
@@ -304,15 +316,15 @@ public class EchoSystem : MonoBehaviour
         switch (frequency)
         {
             case SoundFrequency.Low:
-                frequencyText.text = "주파수  [ 저음 ]  중음   고음 ";
+                frequencyText.text = "[1 발 구르기]   2 손뼉   3 손가락 튕기기";
                 frequencyText.color = lowColor;
                 break;
             case SoundFrequency.High:
-                frequencyText.text = "주파수   저음   중음  [ 고음 ]";
+                frequencyText.text = "1 발 구르기   2 손뼉   [3 손가락 튕기기]";
                 frequencyText.color = highColor;
                 break;
             default:
-                frequencyText.text = "주파수   저음  [ 중음 ]  고음 ";
+                frequencyText.text = "1 발 구르기   [2 손뼉]   3 손가락 튕기기";
                 frequencyText.color = midColor;
                 break;
         }
@@ -410,11 +422,13 @@ public class EchoSystem : MonoBehaviour
 
             // 손뼉 소리가 반사판에 처음 닿으면: 꺾인 소리의 길을 빛줄기로 보여 주고, 그 길 끝의 센서에 알린다
             SoundReflector reflector = hit.collider.GetComponent<SoundReflector>();
-            if (reflector != null && wave.strong && !wave.bounced && Time.time - reflector.lastBeamTime > 0.6f)
+            if (reflector != null && !reflector.IsDone && wave.strong && !wave.bounced && Time.time - reflector.lastBeamTime > 0.6f)
             {
                 reflector.lastBeamTime = Time.time;
                 Color frequencyBeam = wave.frequency == SoundFrequency.Low ? lowColor : wave.frequency == SoundFrequency.High ? highColor : beamColor;
-                SoundBeam.Fire(reflector, wave.direction, beamMaterial, frequencyBeam, true, wave.frequency);
+                // 들어온 방향은 반사판마다 정해 둔 방향(previewIncoming)으로 본다: 어디서 손뼉을 쳤든
+                // E 로 돌렸을 때 본 미리보기 경로와 똑같이 나간다 (서 있는 위치마다 줄기가 달라진다는 피드백)
+                SoundBeam.Fire(reflector, reflector.previewIncoming, beamMaterial, frequencyBeam, true, wave.frequency);
             }
 
             // 바로 직전에 반사판에서 꺾인 소리인지 표시한다
@@ -505,10 +519,16 @@ public class EchoSystem : MonoBehaviour
         }
 
         int made = 0;
+        int outside = 0;
         for (int i = waves.Count - 1; i >= 0; i--)
         {
             if (!waves[i].strong)
             {
+                continue;
+            }
+            if (!InFreezeArea(waves[i].position))
+            {
+                outside++;
                 continue;
             }
 
@@ -517,6 +537,10 @@ public class EchoSystem : MonoBehaviour
             made++;
         }
 
+        if (made == 0 && outside > 0 && GameManager.instance != null)
+        {
+            GameManager.instance.ShowNotice("여기서는 소리가 굳지 않는다");
+        }
         if (made > 0 && GlitchOverlay.instance != null)
         {
             GlitchOverlay.instance.Burst(0.12f, 0.4f);
@@ -531,6 +555,16 @@ public class EchoSystem : MonoBehaviour
             if (GameManager.instance != null) GameManager.instance.ShowNotice("굳히기 남음 " + freezeLeft + " / " + freezeCharges, frozenColor);
         }
         return made > 0;
+    }
+
+    private bool InFreezeArea(Vector2 position)
+    {
+        if (freezeAreas == null || freezeAreas.Length == 0) return true;
+        foreach (Rect area in freezeAreas)
+        {
+            if (area.Contains(position)) return true;
+        }
+        return false;
     }
 
     // 굳은 소리 발판 한 장
