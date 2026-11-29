@@ -21,9 +21,14 @@ public class SoundBeam : MonoBehaviour
     // frequency: 꺾인 소리도 원래 높낮이를 그대로 가진다 (저음 줄기는 보라 칸막이를 지나고, 고음 줄기는 유리를 깬다)
     //  → 고음은 손뼉으로는 짧게 퍼지지만, 반사판 줄기로 보내면 멀리까지 간다 (스테이지 4 의 핵심)
     // 돌려주는 값: 줄기가 마지막으로 닿은 물체 (미리보기가 센서에 닿았는지 확인할 때 쓴다)
+    // visual = false 이면 아무것도 그리지 않고 길만 계산한다 (반사판 여러 개가 이어졌는지 확인용)
+    public static int LastReflections; // 마지막 Fire 에서 줄기가 거친 반사판 수
+    private static readonly Dictionary<Collider2D, float> wallHintTime = new Dictionary<Collider2D, float>();
+
     public static Collider2D Fire(SoundReflector start, Vector2 incoming, Material material, Color color, bool notify = true,
-        SoundFrequency frequency = SoundFrequency.Mid)
+        SoundFrequency frequency = SoundFrequency.Mid, bool visual = true)
     {
+        if (!visual) notify = false;
         pendingReceiver = null;
         List<Vector3> points = new List<Vector3>();
         ContactFilter2D filter = new ContactFilter2D();
@@ -79,10 +84,22 @@ public class SoundBeam : MonoBehaviour
             points.Add(new Vector3(nearest.point.x, nearest.point.y, -0.6f));
             last = nearest.collider;
 
-            // 미리보기 줄기가 센서에 닿으면 초록색: "이 방향이 맞다"
-            if (!notify && last.GetComponent<SoundSensor>() != null)
+            // 미리보기 줄기가 센서에 닿고, 거친 반사판 수도 충분하면 초록색: "이 방향이 맞다"
+            SoundSensor hitSensor = last.GetComponent<SoundSensor>();
+            if (!notify && hitSensor != null && reflections >= hitSensor.requiredReflections)
             {
                 color = new Color(0.45f, 1f, 0.55f);
+            }
+
+            // 꺾인 손뼉·손가락 튕기기가 보라 칸막이에 막혔다: 아무 반응이 없으면 버그 같으므로 칸막이 위에 알려 준다
+            if (notify && frequency != SoundFrequency.Low && last.GetComponent<SoundPermeable>() != null)
+            {
+                float hintAt;
+                if (!wallHintTime.TryGetValue(last, out hintAt) || Time.time >= hintAt)
+                {
+                    wallHintTime[last] = Time.time + 2.5f;
+                    WorldTag.Show(last.transform, "칸막이", "소리가 막혔다. 틈 사이로 무언가는 지나갈 것 같다", new Color(0.8f, 0.5f, 1f), 2.6f, 1.0f);
+                }
             }
 
             // 센서 등 소리를 듣는 물체: 반사판을 몇 번 거쳤는지 알려 준다
@@ -100,7 +117,7 @@ public class SoundBeam : MonoBehaviour
             }
 
             // 줄기가 닿은 벽도 드러난다
-            EchoRevealable revealable = nearest.collider.GetComponent<EchoRevealable>();
+            EchoRevealable revealable = visual ? nearest.collider.GetComponent<EchoRevealable>() : null;
             if (revealable != null)
             {
                 revealable.Reveal(nearest.point, color, 0.6f, 1.5f);
@@ -108,6 +125,12 @@ public class SoundBeam : MonoBehaviour
             current = null;
         }
 
+        LastReflections = reflections;
+        if (!visual)
+        {
+            pendingReceiver = null;
+            return last;
+        }
         if (points.Count < 2)
         {
             if (pendingReceiver != null) pendingReceiver.OnSoundHit(pendingHit);
@@ -258,18 +281,20 @@ public class SoundBeam : MonoBehaviour
     }
 
     // 경로의 from ~ to 구간만 선으로 그린다 (반사판에서 꺾인 모서리 포함)
+    private static readonly List<Vector3> subPoints = new List<Vector3>(16); // 매 프레임 새 배열을 만들지 않게 재사용
+
     private void SetSubPath(LineRenderer target, float from, float to)
     {
-        List<Vector3> points = new List<Vector3>();
+        subPoints.Clear();
         Vector3 unused;
-        points.Add(PointAt(from, out unused));
+        subPoints.Add(PointAt(from, out unused));
         for (int i = 1; i < path.Length - 1; i++)
         {
-            if (distances[i] > from && distances[i] < to) points.Add(path[i]);
+            if (distances[i] > from && distances[i] < to) subPoints.Add(path[i]);
         }
-        points.Add(PointAt(to, out unused));
-        target.positionCount = points.Count;
-        target.SetPositions(points.ToArray());
+        subPoints.Add(PointAt(to, out unused));
+        target.positionCount = subPoints.Count;
+        for (int i = 0; i < subPoints.Count; i++) target.SetPosition(i, subPoints[i]);
     }
 
     private void SetAlpha(LineRenderer target, MaterialPropertyBlock propertyBlock, float alpha)

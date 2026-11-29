@@ -43,8 +43,71 @@ public class EchoRevealable : MonoBehaviour
     private Color[] colors;
     private MaterialPropertyBlock block;
 
+    // 씬의 모든 윤곽 물체 목록 (Flash 가 매번 씬 전체를 찾지 않게: 렉 줄이기)
+    public static readonly List<EchoRevealable> All = new List<EchoRevealable>();
+
+    // 조각이 많은 큰 물체(바닥, 천장: 18x22 = 396 조각)는 움직이지 않으므로
+    // 조각 영역을 처음 한 번만 저장하고, 1칸 격자로 나눠 소리 지점 근처 조각만 검사한다
+    // (전에는 소리 한 걸음마다 바닥·천장 조각 800개의 Bounds 를 매번 계산 → 마지막 단계 렉의 주원인)
+    private const int GridThreshold = 32;
+    private bool useGrid;
+    private float[] minX, maxX, minY, maxY;
+    private float gridX0, gridY0;
+    private int gridW, gridH;
+    private int[][] cells;
+    private int[] stamp;
+    private int stampId;
+    private int activeCount; // 지금 빛나고 있는 조각 수 (0 이면 Update 를 쉰다)
+
+    private void OnDestroy()
+    {
+        All.Remove(this);
+    }
+
+    private void BuildGrid()
+    {
+        int n = parts.Length;
+        minX = new float[n]; maxX = new float[n]; minY = new float[n]; maxY = new float[n];
+        stamp = new int[n];
+        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+        for (int i = 0; i < n; i++)
+        {
+            Bounds b = parts[i].bounds;
+            minX[i] = b.min.x; maxX[i] = b.max.x; minY[i] = b.min.y; maxY[i] = b.max.y;
+            x0 = Mathf.Min(x0, minX[i]); y0 = Mathf.Min(y0, minY[i]);
+            x1 = Mathf.Max(x1, maxX[i]); y1 = Mathf.Max(y1, maxY[i]);
+        }
+        gridX0 = x0; gridY0 = y0;
+        gridW = Mathf.Max(1, Mathf.CeilToInt(x1 - x0) + 1);
+        gridH = Mathf.Max(1, Mathf.CeilToInt(y1 - y0) + 1);
+        List<int>[] temp = new List<int>[gridW * gridH];
+        for (int i = 0; i < n; i++)
+        {
+            int cx0 = Mathf.Clamp(Mathf.FloorToInt(minX[i] - gridX0), 0, gridW - 1);
+            int cx1 = Mathf.Clamp(Mathf.FloorToInt(maxX[i] - gridX0), 0, gridW - 1);
+            int cy0 = Mathf.Clamp(Mathf.FloorToInt(minY[i] - gridY0), 0, gridH - 1);
+            int cy1 = Mathf.Clamp(Mathf.FloorToInt(maxY[i] - gridY0), 0, gridH - 1);
+            for (int cx = cx0; cx <= cx1; cx++)
+            {
+                for (int cy = cy0; cy <= cy1; cy++)
+                {
+                    int c = cy * gridW + cx;
+                    if (temp[c] == null) temp[c] = new List<int>(4);
+                    temp[c].Add(i);
+                }
+            }
+        }
+        cells = new int[temp.Length][];
+        for (int c = 0; c < temp.Length; c++)
+        {
+            cells[c] = temp[c] != null ? temp[c].ToArray() : System.Array.Empty<int>();
+        }
+        useGrid = true;
+    }
+
     private void Awake()
     {
+        All.Add(this);
         block = new MaterialPropertyBlock();
         parts = GetComponentsInChildren<MeshRenderer>(true);
         isModel = new bool[parts.Length];
@@ -79,6 +142,12 @@ public class EchoRevealable : MonoBehaviour
                 grids[i].widthMultiplier = lineWidth * 0.7f;
             }
         }
+    }
+
+    private void Start()
+    {
+        if (parts.Length >= GridThreshold) BuildGrid();
+        if (activeCount == 0) enabled = false; // 아무것도 빛나지 않으면 Update 를 쉰다
     }
 
     // 멀리서 내려다볼 때(엔딩 조망) 선이 끊겨 보이지 않게 굵게 한다 (모델의 선 메시는 1픽셀이라 그대로)
@@ -208,14 +277,36 @@ public class EchoRevealable : MonoBehaviour
     //  지금 이미 그보다 밝게 빛나고 있는 조각은 건드리지 않는다 → 약한 반사음이 밝은 파도를 덮어쓰지 않는다
     public void Reveal(Vector2 point, Color color, float radius, float duration, float strength = 1f)
     {
+        if (useGrid)
+        {
+            stampId++;
+            int cx0 = Mathf.Clamp(Mathf.FloorToInt(point.x - radius - gridX0), 0, gridW - 1);
+            int cx1 = Mathf.Clamp(Mathf.FloorToInt(point.x + radius - gridX0), 0, gridW - 1);
+            int cy0 = Mathf.Clamp(Mathf.FloorToInt(point.y - radius - gridY0), 0, gridH - 1);
+            int cy1 = Mathf.Clamp(Mathf.FloorToInt(point.y + radius - gridY0), 0, gridH - 1);
+            if (point.x + radius < gridX0 || point.y + radius < gridY0) return;
+            for (int cx = cx0; cx <= cx1; cx++)
+            {
+                for (int cy = cy0; cy <= cy1; cy++)
+                {
+                    int[] cell = cells[cy * gridW + cx];
+                    for (int k = 0; k < cell.Length; k++)
+                    {
+                        int i = cell[k];
+                        if (stamp[i] == stampId) continue;
+                        stamp[i] = stampId;
+                        float dx = Mathf.Max(minX[i] - point.x, 0f, point.x - maxX[i]);
+                        float dy = Mathf.Max(minY[i] - point.y, 0f, point.y - maxY[i]);
+                        if (dx * dx + dy * dy > radius * radius) continue;
+                        RevealPart(i, color, duration, strength);
+                    }
+                }
+            }
+            return;
+        }
+
         for (int i = 0; i < parts.Length; i++)
         {
-            // 숨겨진 조각(예: 꺼진 다리, 깨진 유리)은 드러내지 않는다
-            if (!parts[i].enabled)
-            {
-                continue;
-            }
-
             // 조각의 영역(Bounds)과 소리 지점 사이의 바닥 평면 거리
             Bounds bounds = parts[i].bounds;
             float dx = Mathf.Max(bounds.min.x - point.x, 0f, point.x - bounds.max.x);
@@ -224,35 +315,46 @@ public class EchoRevealable : MonoBehaviour
             {
                 continue;
             }
-
-            if (levels[i] > 0f && Brightness(i) >= strength)
-            {
-                continue;
-            }
-
-            if (!isModel[i])
-            {
-                // 높이가 변하거나 도는 물체(문, 반사판)는 움직였을 때만 다시 잡는다. 가만히 있는 벽·바닥은 처음 한 번만
-                if (!shapeReady[i] || parts[i].transform.hasChanged)
-                {
-                    SetBoxEdges((LineRenderer)outlines[i], parts[i].transform);
-                    if (grids[i] != null) SetGridRings(grids[i], parts[i].transform);
-                    parts[i].transform.hasChanged = false;
-                    shapeReady[i] = true;
-                }
-            }
-            levels[i] = 1f;
-            ages[i] = 0f;
-            peaks[i] = strength;
-            durations[i] = Mathf.Max(0.1f, duration);
-            colors[i] = color;
-            outlines[i].enabled = true;
-            if (grids[i] != null)
-            {
-                grids[i].enabled = true;
-            }
-            ApplyLine(i);
+            RevealPart(i, color, duration, strength);
         }
+    }
+
+    private void RevealPart(int i, Color color, float duration, float strength)
+    {
+        // 숨겨진 조각(예: 꺼진 다리, 깨진 유리)은 드러내지 않는다
+        if (!parts[i].enabled)
+        {
+            return;
+        }
+        if (levels[i] > 0f && Brightness(i) >= strength)
+        {
+            return;
+        }
+
+        if (!isModel[i])
+        {
+            // 높이가 변하거나 도는 물체(문, 반사판)는 움직였을 때만 다시 잡는다. 가만히 있는 벽·바닥은 처음 한 번만
+            if (!shapeReady[i] || (!useGrid && parts[i].transform.hasChanged))
+            {
+                SetBoxEdges((LineRenderer)outlines[i], parts[i].transform);
+                if (grids[i] != null) SetGridRings(grids[i], parts[i].transform);
+                parts[i].transform.hasChanged = false;
+                shapeReady[i] = true;
+            }
+        }
+        if (levels[i] <= 0f) activeCount++;
+        levels[i] = 1f;
+        ages[i] = 0f;
+        peaks[i] = strength;
+        durations[i] = Mathf.Max(0.1f, duration);
+        colors[i] = color;
+        outlines[i].enabled = true;
+        if (grids[i] != null)
+        {
+            grids[i].enabled = true;
+        }
+        ApplyLine(i);
+        if (!enabled) enabled = true;
     }
 
     private void Update()
@@ -270,11 +372,17 @@ public class EchoRevealable : MonoBehaviour
             {
                 outlines[i].enabled = false;
                 if (grids[i] != null) grids[i].enabled = false;
+                activeCount--;
             }
             else
             {
                 ApplyLine(i);
             }
+        }
+        if (activeCount <= 0)
+        {
+            activeCount = 0;
+            enabled = false; // 다 꺼졌으면 다음 소리가 닿을 때까지 쉰다
         }
     }
 

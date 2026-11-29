@@ -14,6 +14,7 @@ public class EchoSystem : MonoBehaviour
     public float lifetime = 2f;         // 음파가 살아 있는 시간 (속력 x 시간 = 닿는 거리, 약 12칸)
     public int maxBounces = 2;          // 최대 반사 횟수
     public float cooldown = 0.8f;       // 플레이어가 연속으로 소리를 낼 수 있는 간격
+    public static event System.Action<SoundFrequency> PlayerSound; // 플레이어가 소리를 낼 때마다 (소리 종류)
     public float dotSpacing = 0.12f;    // 지나간 자리의 바닥을 드러내는 간격
 
     // 발소리: 걸을 때 자동으로 나는 작은 소리 (바로 주변만 보인다)
@@ -116,6 +117,9 @@ public class EchoSystem : MonoBehaviour
 
     private readonly List<Wave> waves = new List<Wave>();
     private readonly RaycastHit2D[] hitBuffer = new RaycastHit2D[8];
+    // 바닥 위 물체 찾기: 매번 새 배열을 만들지 않게 재사용 (소리 한 걸음마다 불려서 GC 렉의 원인이었다)
+    private readonly List<Collider2D> pointHits = new List<Collider2D>(16);
+    private ContactFilter2D pointFilter;
     private ContactFilter2D solidFilter;
     private float lastPlayerEchoTime = -999f;
 
@@ -125,6 +129,11 @@ public class EchoSystem : MonoBehaviour
         // 트리거(출구, 구덩이, 스위치)는 통과하고 단단한 콜라이더에만 반사되도록 한다
         solidFilter = new ContactFilter2D();
         solidFilter.useTriggers = false;
+
+        // OverlapPointAll 과 같은 조건 (기본 레이어, 트리거 포함 여부는 프로젝트 설정대로)
+        pointFilter = new ContactFilter2D();
+        pointFilter.useTriggers = Physics2D.queriesHitTriggers;
+        pointFilter.SetLayerMask(Physics2D.DefaultRaycastLayers);
 
         voice = gameObject.AddComponent<AudioSource>();
         voice.playOnAwake = false;
@@ -190,6 +199,12 @@ public class EchoSystem : MonoBehaviour
                 Emit(origin, rayCount, lifetime, true);
                 break;
         }
+        {
+            float reachSpeed = current == SoundFrequency.Low ? lowSpeed : current == SoundFrequency.High ? highSpeed : speed;
+            float reachLife = current == SoundFrequency.Low ? lowLifetime : current == SoundFrequency.High ? highLifetime : lifetime;
+            AssistDirectHits(origin, current, reachSpeed, reachLife);
+        }
+        if (PlayerSound != null) PlayerSound(current); // 소리 잠금(SoundLock)이 듣는다
         return true;
     }
 
@@ -209,9 +224,10 @@ public class EchoSystem : MonoBehaviour
     // ownColor = true 이면 각 물체의 원래 색(Tint)으로 켠다 (보라 칸막이는 보라, 유리는 하늘색)
     public void Flash(Vector2 point, float radius, Color color, float duration, float strength = 1f, bool ownColor = false)
     {
-        EchoRevealable[] all = FindObjectsByType<EchoRevealable>(FindObjectsSortMode.None);
-        foreach (EchoRevealable revealable in all)
+        for (int k = EchoRevealable.All.Count - 1; k >= 0; k--)
         {
+            EchoRevealable revealable = EchoRevealable.All[k];
+            if (revealable == null || !revealable.gameObject.activeInHierarchy) continue;
             Color c = color;
             if (ownColor)
             {
@@ -304,6 +320,130 @@ public class EchoSystem : MonoBehaviour
     {
         UpdateFrequencyText();
         freezeLeft = freezeCharges;
+
+        // 소리를 받는 장치(반사판, 유리, 센서)의 콜라이더를 모아 둔다 (AssistDirectHits 용)
+        targets.Clear();
+        foreach (SoundReflector r in FindObjectsByType<SoundReflector>(FindObjectsSortMode.None)) targets.AddRange(r.GetComponents<Collider2D>());
+        foreach (GlassPanel g in FindObjectsByType<GlassPanel>(FindObjectsSortMode.None)) targets.AddRange(g.GetComponents<Collider2D>());
+        foreach (SoundSensor x in FindObjectsByType<SoundSensor>(FindObjectsSortMode.None)) targets.AddRange(x.GetComponents<Collider2D>());
+    }
+
+    // ── 장치 판정 보정 ─────────────────────────────────────────
+    // 음파는 72줄기라 멀리 갈수록 줄기 사이가 벌어져서(10칸이면 약 0.9칸) 서 있는 위치에 따라
+    // 얇은 반사판·유리 사이로 줄기가 빠져나가 "맞게 했는데 반응이 없는" 일이 있었다 (버그처럼 보인다는 피드백)
+    // → 손뼉을 칠 때 장치가 소리 닿는 거리 안에 있고 사이를 막는 벽이 없으면, 줄기와 상관없이
+    //   음파가 그 장치에 도착하는 시간(거리 / 속력)에 맞춰 "맞았다"고 알려 준다. 너무 멀면 멀다고 알려 준다
+    private struct PendingHit
+    {
+        public Collider2D target;
+        public float time;
+        public Vector2 point;
+        public SoundFrequency frequency;
+    }
+    private readonly List<Collider2D> targets = new List<Collider2D>();
+    private readonly List<PendingHit> pendingHits = new List<PendingHit>();
+    private float nextFarHintTime;
+
+    private void AssistDirectHits(Vector2 origin, SoundFrequency waveFrequency, float waveSpeed, float waveLife)
+    {
+        float reach = waveSpeed * waveLife;
+        Collider2D farTarget = null;
+        for (int t = 0; t < targets.Count; t++)
+        {
+            Collider2D target = targets[t];
+            if (target == null || !target.enabled || !target.gameObject.activeInHierarchy) continue;
+
+            SoundReflector reflector = target.GetComponent<SoundReflector>();
+            if (reflector != null && (reflector.IsDone || reflector.feeder != null)) continue; // 앞 반사판이 있는 반사판은 꺾여 온 소리만 받는다
+            SoundSensor sensor = target.GetComponent<SoundSensor>();
+            if (sensor != null && sensor.IsActivated) continue;
+
+            Vector2 point;
+            if (!CanHear(origin, target, waveFrequency, out point)) continue;
+            float distance = Vector2.Distance(origin, point);
+            if (distance > reach + 0.3f)
+            {
+                // 손가락 튕기기로 유리를 노렸는데 조금 모자란 경우만 알려 준다 (그냥 돌아다니며 칠 때 뜨지 않게)
+                if (waveFrequency == SoundFrequency.High && distance < reach * 1.6f && target.GetComponent<GlassPanel>() != null) farTarget = target;
+                continue;
+            }
+
+            PendingHit pending = new PendingHit();
+            pending.target = target;
+            pending.time = Time.time + distance / Mathf.Max(0.1f, waveSpeed);
+            pending.point = point;
+            pending.frequency = waveFrequency;
+            pendingHits.Add(pending);
+        }
+
+        if (farTarget != null && Time.time >= nextFarHintTime)
+        {
+            nextFarHintTime = Time.time + 3f;
+            WorldTag.Show(farTarget.transform, "유리", "소리가 여기까지 오지 못했다", new Color(0.85f, 1f, 1f));
+        }
+    }
+
+    // origin 에서 target 까지 막힘 없이 소리가 갈 수 있는지 (가장 가까운 점, 가운데, 양 끝 쪽을 차례로 본다)
+    private bool CanHear(Vector2 origin, Collider2D target, SoundFrequency waveFrequency, out Vector2 point)
+    {
+        Bounds b = target.bounds;
+        Vector2 closest = target.ClosestPoint(origin);
+        Vector2 center = b.center;
+        Vector2 side = Vector2.Perpendicular((center - origin).normalized) * Mathf.Min(b.extents.x, b.extents.y) * 0.8f;
+        Vector2 sideMax = Vector2.Perpendicular((center - origin).normalized) * Mathf.Max(b.extents.x, b.extents.y) * 0.8f;
+        Vector2[] samples = sampleBuffer;
+        samples[0] = closest; samples[1] = center; samples[2] = center + sideMax; samples[3] = center - sideMax; samples[4] = center + side;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            Vector2 to = samples[i] - origin;
+            float distance = to.magnitude;
+            if (distance < 0.05f) { point = samples[i]; return true; }
+            RaycastHit2D hit;
+            if (FindSolidHit(origin, to / distance, distance + 0.2f, waveFrequency, out hit) && hit.collider == target)
+            {
+                point = hit.point;
+                return true;
+            }
+        }
+        point = closest;
+        return false;
+    }
+    private readonly Vector2[] sampleBuffer = new Vector2[5];
+
+    private void UpdatePendingHits()
+    {
+        for (int i = pendingHits.Count - 1; i >= 0; i--)
+        {
+            PendingHit pending = pendingHits[i];
+            if (Time.time < pending.time) continue;
+            pendingHits.RemoveAt(i);
+            Collider2D target = pending.target;
+            if (target == null || !target.enabled || !target.gameObject.activeInHierarchy) continue;
+
+            SoundReflector reflector = target.GetComponent<SoundReflector>();
+            if (reflector != null)
+            {
+                if (!reflector.IsDone && Time.time - reflector.lastBeamTime > 0.6f)
+                {
+                    reflector.lastBeamTime = Time.time;
+                    Color beam = pending.frequency == SoundFrequency.Low ? lowColor : pending.frequency == SoundFrequency.High ? highColor : beamColor;
+                    SoundBeam.Fire(reflector, reflector.previewIncoming, beamMaterial, beam, true, pending.frequency);
+                }
+                continue;
+            }
+
+            ISoundReceiver receiver = target.GetComponent<ISoundReceiver>();
+            if (receiver != null)
+            {
+                SoundHit soundHit = new SoundHit();
+                soundHit.strong = true;
+                soundHit.viaReflector = false;
+                soundHit.reflections = 0;
+                soundHit.frequency = pending.frequency;
+                soundHit.point = pending.point;
+                receiver.OnSoundHit(soundHit);
+            }
+        }
     }
 
     private void UpdateFrequencyText()
@@ -371,6 +511,7 @@ public class EchoSystem : MonoBehaviour
     private void Update()
     {
         UpdateHeat();
+        UpdatePendingHits();
 
         // 뒤에서부터 돌아야 중간에 지워도 순서가 꼬이지 않는다
         for (int i = waves.Count - 1; i >= 0; i--)
@@ -422,7 +563,7 @@ public class EchoSystem : MonoBehaviour
 
             // 손뼉 소리가 반사판에 처음 닿으면: 꺾인 소리의 길을 빛줄기로 보여 주고, 그 길 끝의 센서에 알린다
             SoundReflector reflector = hit.collider.GetComponent<SoundReflector>();
-            if (reflector != null && !reflector.IsDone && wave.strong && !wave.bounced && Time.time - reflector.lastBeamTime > 0.6f)
+            if (reflector != null && reflector.feeder == null && !reflector.IsDone && wave.strong && !wave.bounced && Time.time - reflector.lastBeamTime > 0.6f)
             {
                 reflector.lastBeamTime = Time.time;
                 Color frequencyBeam = wave.frequency == SoundFrequency.Low ? lowColor : wave.frequency == SoundFrequency.High ? highColor : beamColor;
@@ -433,7 +574,7 @@ public class EchoSystem : MonoBehaviour
 
             // 바로 직전에 반사판에서 꺾인 소리인지 표시한다
             // (다른 벽에 한 번 더 튕기면 지워진다 → 반사판에서 센서로 곧장 간 소리만 인정)
-            wave.reflections = hit.collider.GetComponent<SoundReflector>() != null ? wave.reflections + 1 : 0;
+            wave.reflections = reflector != null ? wave.reflections + 1 : 0;
 
             // 부딪힌 벽(또는 문)의 그 부분이 빛나며 형태가 드러난다
             EchoRevealable revealable = hit.collider.GetComponent<EchoRevealable>();
@@ -482,9 +623,11 @@ public class EchoSystem : MonoBehaviour
         }
 
         // 바닥에 놓인 것들 (출구, 구덩이, 스위치, 발판, 다리). 색은 ColorOfFloor 와 같은 규칙
-        Color color = ColorOfFloor(wave.position, wave.origin, wave.strong);
-        foreach (Collider2D hit in Physics2D.OverlapPointAll(wave.position))
+        Physics2D.OverlapPoint(wave.position, pointFilter, pointHits);
+        Color color = ColorOfFloorHits();
+        for (int h = 0; h < pointHits.Count; h++)
         {
+            Collider2D hit = pointHits[h];
             EchoRevealable revealable = hit.GetComponent<EchoRevealable>();
             if (revealable == null || revealable == floor)
             {
@@ -640,11 +783,12 @@ public class EchoSystem : MonoBehaviour
     }
 
     // 바닥에 있는 것의 색: 출구 > 구덩이 > 빈 바닥
-    private Color ColorOfFloor(Vector2 point, Vector2 origin, bool strong)
+    private Color ColorOfFloorHits()
     {
         bool onPit = false;
-        foreach (Collider2D hit in Physics2D.OverlapPointAll(point))
+        for (int h = 0; h < pointHits.Count; h++)
         {
+            Collider2D hit = pointHits[h];
             if (hit.GetComponent<ExitZone>() != null)
             {
                 return exitColor;

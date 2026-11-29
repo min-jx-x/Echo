@@ -8,11 +8,22 @@ public class GlassPanel : MonoBehaviour, ISoundReceiver
     public string objectiveKey = ""; // 깨지면 할 일 목록에서 끝낼 단계
 
     private bool broken;
+    private static float nextHintTime; // 안내가 너무 자주 뜨지 않게 (모든 유리 공용)
 
     public void OnSoundHit(SoundHit hit)
     {
-        if (broken || !hit.strong || hit.frequency != SoundFrequency.High)
+        if (broken || !hit.strong)
         {
+            return;
+        }
+        if (hit.frequency != SoundFrequency.High)
+        {
+            // 틀린 소리: 아무 반응이 없으면 버그처럼 보이므로 어떤 소리가 필요한지 알려 준다
+            if (Time.time >= nextHintTime)
+            {
+                nextHintTime = Time.time + 3f;
+                WorldTag.Show(transform, "유리", "유리가 낮게 떨린다. 이 소리로는 부족하다", new Color(0.85f, 1f, 1f));
+            }
             return;
         }
         broken = true;
@@ -26,7 +37,8 @@ public class GlassPanel : MonoBehaviour, ISoundReceiver
         bool hasBounds = false;
         foreach (Renderer part in GetComponentsInChildren<Renderer>())
         {
-            if (part.name.StartsWith("Frame")) { part.enabled = true; continue; } // 창틀은 남는다 (깨진 창)
+            // 양옆 기둥만 남는다 (깨진 창). 위·아래 가로 틀은 통로를 가로지르는 검은 선처럼 보여서 같이 없앤다
+            if (part.name.StartsWith("Frame Post")) { part.enabled = true; continue; }
             if (!hasBounds) { glassBounds = part.bounds; hasBounds = true; }
             else glassBounds.Encapsulate(part.bounds);
             part.enabled = false;
@@ -43,7 +55,7 @@ public class GlassPanel : MonoBehaviour, ISoundReceiver
 
         if (breakClip != null) AudioSource.PlayClipAtPoint(breakClip, transform.position);
         if (echo != null) echo.Emit(hit.point, 36, 0.6f); // 깨지는 소리가 주변을 비춘다
-        if (GameManager.instance != null) GameManager.instance.ShowNotice("쨍그랑! 유리가 깨졌다", new Color(0.85f, 1f, 1f));
+        WorldTag.Show(transform, "유리", "쨍그랑! 유리가 깨졌다", new Color(0.85f, 1f, 1f));
         if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.25f, 0.7f);
     }
 }

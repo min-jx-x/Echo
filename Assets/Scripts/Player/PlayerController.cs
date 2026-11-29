@@ -211,28 +211,29 @@ public class PlayerController : MonoBehaviour
     }
 
     // GC 에 지워졌을 때 (종합 맵): 스테이지를 처음부터 다시 하지 않고 마지막 체크포인트로 돌아온다
-    public void Respawn(string message, AudioClip clip = null)
+    public void Respawn(string message, AudioClip clip = null, float volume = 1f, float delay = 0f)
     {
         if (IsFalling)
         {
             return;
         }
-        if (GameManager.instance != null)
+        if (GameManager.instance != null && !string.IsNullOrEmpty(message))
         {
             GameManager.instance.ShowNotice(message, new Color(1f, 0.35f, 0.35f));
         }
-        Sfx.Play(clip != null ? clip : fallClip); // GC 에 지워졌으면 디지털로 깨지는 소리
+        Sfx.Play(clip != null ? clip : fallClip, volume); // GC 에 지워졌으면 디지털로 깨지는 소리
         if (echo != null)
         {
             echo.RefillFreeze();
         }
-        StartCoroutine(FallRoutine());
+        StartCoroutine(FallRoutine(delay));
     }
 
     // 추락 연출: 작아지며 사라졌다가 시작점에서 다시 나타난다
-    private IEnumerator FallRoutine()
+    private IEnumerator FallRoutine(float delay = 0f)
     {
         IsFalling = true;
+        if (delay > 0f) yield return new WaitForSeconds(delay); // GC 삭제: 화면이 깨지는 동안 그 자리에 멈춰 있다
         Vector3 originalScale = transform.localScale;
 
         float time = 0f;

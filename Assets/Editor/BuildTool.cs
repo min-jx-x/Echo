@@ -14,6 +14,12 @@ public static class BuildTool
     [MenuItem("ParallelEscape/Windows 빌드 (.exe)")]
     public static void BuildWindows()
     {
+        // 플레이 중에 빌드하면 Unity 내부에서 "Callback unregistration failed" 오류가 난다 (Unity 쪽 알려진 문제)
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            EditorUtility.DisplayDialog("빌드", "플레이를 멈춘 뒤에 빌드해 주세요.", "확인");
+            return;
+        }
         // 빌드 목록에 켜져 있는 씬만, 목록 순서대로 (첫 씬 = 타이틀)
         // 파일이 실제로 있는 씬만 (지운 씬이 목록에 남아 있으면 빌드가 실패한다). 정리된 목록을 다시 저장해 둔다
         EditorBuildSettingsScene[] existing = EditorBuildSettings.scenes.Where(scene => File.Exists(scene.path)).ToArray();

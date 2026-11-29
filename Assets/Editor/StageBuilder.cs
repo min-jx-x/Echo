@@ -164,7 +164,7 @@ public static class StageBuilder
     {
         Stage stage = BeginStage("보이지 않는 미로를 빠져나가기");
         AddMonologue(stage, "보이지 않는다. 하지만 들린다.\n손뼉이 닿은 곳만, 길이 그려진다.", false);
-        stage.tip = "막막하면 손뼉 · 갈림길에서 멈추고 손뼉";
+        stage.tip = "- 손뼉: 소리가 닿은 곳의 윤곽만 잠깐 보인다\n- 막막하면 갈림길에서 멈추고 손뼉을 쳐 길을 확인";
         World world = stage.world;
 
         // 가로벽 (칸과 칸 사이를 위아래로 막는 벽, 크기 1.8 x 0.3)
@@ -263,7 +263,7 @@ public static class StageBuilder
         Stage stage = BeginStage("구덩이 너머 기억 조각 되찾기");
         stage.guideText.text = "우클릭 굳히기";
         AddMonologue(stage, "소리는 흘러가 버린다.\n붙잡을 수만 있다면, 그 위를 걸을 수 있을 텐데.", false);
-        stage.tip = "손뼉 → 물결이 구덩이 위를 지날 때 우클릭";
+        stage.tip = "- 굳히기: 손뼉을 치고, 물결이 구덩이 위를 지날 때 우클릭 → 그 자리에 발판\n- 굳히기는 횟수가 정해져 있다. 떨어지면 다시 채워진다";
         World world = stage.world;
 
         stage.echo.freezeCharges = 3;
@@ -302,7 +302,7 @@ public static class StageBuilder
         Stage stage = BeginStage("골짜기 너머로 탈출하기");
         stage.guideText.text = "E 반사판";
         AddMonologue(stage, "사람은 건널 수 없는 골짜기도, 소리는 건넌다.\n소리가 닿으면, 길이 열린다.", false);
-        stage.tip = "반사판 가까이에서 E → 줄기가 초록이면 손뼉";
+        stage.tip = "- 반사판: 가까이에서 E 로 45°씩 돌린다\n- 센서: 반사판 두 개를 차례로 거친 소리만 받는다\n- 돌린 뒤 줄기가 초록이 되면, 첫 반사판 앞에서 손뼉";
         World world = stage.world;
 
         // 골짜기: B(방을 가로로 끊음) + A(창 아래)
@@ -316,7 +316,7 @@ public static class StageBuilder
         SoundSensor sensor = sensorObject.AddComponent<SoundSensor>();
         sensor.gates = new SafeGate[0];
         sensor.echo = stage.echo;
-        sensor.requiredReflections = 1;
+        sensor.requiredReflections = 2; // 반사판 두 개를 차례로 거친 소리만 (오른쪽 하나만 돌려도 풀리던 문제)
         sensor.holdTime = 0f;
         sensor.beaconClip = LoadClip("core_ping");
         sensor.activateMessage = "센서 작동: 골짜기에 다리가 놓였다";
@@ -338,6 +338,7 @@ public static class StageBuilder
         SoundReflector r1 = AddReflector(world, new Vector2(3.75f, 0.2f), 135f);
         r1.previewIncoming = Vector2.right;    // R1: 기슭을 따라 동쪽으로 들어온다
         r1.linkedSensors = r2.linkedSensors = new[] { sensor }; // 센서가 작동하면 반사판은 조용해진다
+        r1.feeder = r2; // R1 은 R2 에서 꺾여 온 소리를 받는다
 
         // 장식: 벽에 붙은 부서진 서버실
         AddProp(world, "server_rack", new Vector2(4.05f, -5.05f), 1.6f, 0f);
@@ -427,7 +428,7 @@ public static class StageBuilder
     {
         Stage stage = BeginStage("세 개의 센서를 깨워 탈출하기");
         stage.guideText.text = "E 반사판  ·  1 2 3 소리 바꾸기";
-        stage.tip = "센서 색 = 소리 (주황 발 구르기 · 파랑 손뼉 · 흰색 손가락 튕기기)";
+        stage.tip = "- 소리 바꾸기: 1 발 구르기 · 2 손뼉 · 3 손가락 튕기기\n- 센서: 색이 곧 필요한 소리 (주황 1 · 파랑 2 · 흰색 3)\n- 보라 칸막이: 발 구르기만 통과한다\n- 유리: 가까이서 손가락 튕기기로 깬다\n- 반사판으로 꺾은 소리도 그 소리 그대로 날아간다";
         AddMonologue(stage, "손뼉만이 소리는 아니다.\n발을 구르면 울림이 벽을 넘고, 손가락을 튕기면 유리가 깨진다.", false);
         World world = stage.world;
 
@@ -624,7 +625,7 @@ public static class StageBuilder
         Stage stage = BeginStage("흩어진 나를 모아 탈출하기");
         stage.guideText.text = "우클릭 굳히기  ·  E 반사판  ·  1 2 3 소리 바꾸기";
         AddMonologue(stage, "가비지 컬렉터가 깨어났다. 참조되지 않은 데이터는 지워진다.\n흩어진 '나'를 모아, 북쪽 끝에서 빠져나가야 한다.", true);
-        stage.tip = "구역마다 배운 소리 하나 · 빨간 선이 오면 손뼉 · 통로는 데이터 3개 전까지 안전";
+        stage.tip = "- GC 드론: 빨간 선이 지나가기 직전에 손뼉 (참조 중이면 지워지지 않는다)\n- 가운데 통로: 데이터 3개를 모으기 전까지 안전\n- 구역: A 굳히기 · B 반사판 두 개 · C 발 구르기 · D 손가락 튕기기\n- 작성자 서명: 잠금이 들려준 소리를 같은 순서로 (1·2·3 으로 바꾸며 클릭)";
         World world = stage.world;
         BuildFinalShell(stage);
         AddFrequencyUI(stage);
@@ -694,6 +695,7 @@ public static class StageBuilder
         SoundReflector rb = AddReflector(world, new Vector2(7.6f, -2.2f), 135f);
         rb.previewIncoming = Vector2.right;   // ra 에서 온 줄기 → 북쪽 센서로 (정답 45도)
         ra.linkedSensors = rb.linkedSensors = new[] { seSensor };
+        rb.feeder = ra;
         AddCore(stage, new Vector2(5.0f, 3.9f), "학번 · " + StudentId);
         AddProp(world, "server_rack", new Vector2(8.45f, 4.6f), 1.6f, 90f);
         AddCorruptCore(stage, gcSE, new Vector2(3.0f, 3.9f)); // 다리 건너 왼쪽: 진짜 옆의 가짜
@@ -754,7 +756,18 @@ public static class StageBuilder
             new Vector2(0f, 1f), new Vector2(150f, -40f), new Vector2(260f, 36f), new Color(1f, 0.93f, 0.62f, 0.85f));
         zoneLabel.label.alignment = TextAnchor.MiddleLeft;
 
-        AddExit(world, new Vector2(0f, 16.25f)).glowWhenReady = true; // 종합 맵: 북쪽 끝 가운데. 데이터를 다 모으면 스스로 빛난다
+        ExitButton finalExit = AddExit(world, new Vector2(0f, 16.25f));
+        finalExit.glowWhenReady = true; // 종합 맵: 북쪽 끝 가운데. 데이터를 다 모으면 스스로 빛난다
+        // 마지막 보안: 작성자 서명 잠금 (내 학번을 소리로 쳐야 빌드가 승인된다)
+        SoundLock soundLock = finalExit.gameObject.AddComponent<SoundLock>();
+        soundLock.echo = stage.echo;
+        soundLock.tickClip = LoadClip("core_ping");
+        soundLock.okClip = LoadClip("build_success");
+        soundLock.failClip = LoadClip("gc_pulse");
+        soundLock.alarmClip = LoadClip("gc_alarm") ?? LoadClip("gc_pulse"); // 서명 시작: 보안 드론이 모여든다
+        soundLock.authorName = PlayerName;   // 작성자 서명 = 학번 끝 4자리를 배운 세 소리로 친다
+        soundLock.studentId = StudentId;
+        finalExit.soundLock = soundLock;
         AddPlayer(stage, new Vector2(0f, -4.5f));
 
         FinishStage(stage);

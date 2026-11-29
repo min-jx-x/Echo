@@ -18,6 +18,7 @@ public class FirstPersonCamera : MonoBehaviour
     public float bobPerUnit = 3.2f;     // 1만큼 걸을 때 흔들림이 진행되는 정도 (걸음 박자)
 
     public static FirstPersonCamera instance; // 어디서든 Shake 를 부를 수 있게
+    public static bool Cinematic;             // 연출이 시점을 잡고 있는 동안 마우스로 돌리지 못한다 (작성자 서명 뒤 돌아보기)
     [HideInInspector] public float extraRoll;   // 연출용 기울기 (도)
     [HideInInspector] public float extraHeight; // 연출용 추가 높이 (스테이지 0 시작: 위에서 떨어진다)
 
@@ -37,6 +38,7 @@ public class FirstPersonCamera : MonoBehaviour
     private void Awake()
     {
         instance = this;
+        Cinematic = false;
     }
 
     // 화면 흔들림 (퍼즐 정답, 유리 파괴 같은 "손맛" 연출). amount = 최대 각도, duration = 초
@@ -68,7 +70,7 @@ public class FirstPersonCamera : MonoBehaviour
     private void LateUpdate()
     {
         bool stopped = GameManager.instance != null && (GameManager.instance.isCleared || GameManager.instance.isGameOver);
-        bool canLook = player != null && player.isControlled && !stopped && !PauseMenu.IsPaused
+        bool canLook = player != null && player.isControlled && !stopped && !PauseMenu.IsPaused && !Cinematic
             && Cursor.lockState == CursorLockMode.Locked && Mouse.current != null;
 
         if (canLook)

@@ -43,6 +43,14 @@ public class FirstPersonHands : MonoBehaviour
     {
         leftOutline = leftHand != null ? leftHand.GetComponent<EchoRevealable>() : null;
         rightOutline = rightHand != null ? rightHand.GetComponent<EchoRevealable>() : null;
+        // 손이 잘 안 보인다는 피드백: 손 윤곽만 더 진하고 조금 더 오래 남게 (주변 벽보다 밝게)
+        foreach (EchoRevealable outline in new[] { leftOutline, rightOutline })
+        {
+            if (outline == null) continue;
+            outline.intensity = 1.8f;
+            outline.pulseTime = 0.55f;
+            outline.afterglow = 0.45f;
+        }
         leftPos = Mirror(restRight);
         rightPos = restRight;
         Apply();
@@ -217,6 +225,6 @@ public class FirstPersonHands : MonoBehaviour
     private void Glow(EchoRevealable outline, Color color)
     {
         if (outline == null) return;
-        outline.Reveal(outline.transform.position, color, 2f, 0.5f, 1f);
+        outline.Reveal(outline.transform.position, color, 2f, 0.9f, 1f);
     }
 }

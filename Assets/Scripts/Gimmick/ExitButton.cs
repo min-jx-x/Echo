@@ -11,6 +11,7 @@ public class ExitButton : MonoBehaviour, IInteractable
     public bool glowWhenReady = false;
     public float interval = 1.2f;
     public AudioClip pressClip;
+    public SoundLock soundLock; // 있으면 누를 때 먼저 소리 잠금을 풀어야 한다 (종합 맵의 마지막 보안)
 
     private Tint tint;
     private EchoRevealable revealable;
@@ -19,7 +20,16 @@ public class ExitButton : MonoBehaviour, IInteractable
     private float nextTime;
 
     // 탈출 조건(데이터)이 채워지기 전에는 안내도 뜨지 않고 눌리지도 않는다 (빈 문구 = 상호작용 없음)
-    public string PromptText { get { return on && !pressed ? "E  출구 열기" : ""; } }
+    public string PromptText
+    {
+        get
+        {
+            if (!on || pressed) return "";
+            if (soundLock != null && soundLock.Running) return "";
+            if (soundLock != null && !soundLock.Passed) return "E  작성자 서명";
+            return "E  출구 열기";
+        }
+    }
 
     private void Start()
     {
@@ -51,6 +61,23 @@ public class ExitButton : MonoBehaviour, IInteractable
     {
         GameManager manager = GameManager.instance;
         if (manager == null || !on || pressed || manager.isCleared) return; // 꺼져 있으면 아무 일도 없다
+        if (soundLock != null && !soundLock.Passed)
+        {
+            if (!soundLock.Running)
+            {
+                Sfx.Play(pressClip);
+                soundLock.Begin(this);
+            }
+            return;
+        }
+        Press();
+    }
+
+    // 잠금이 풀리면 SoundLock 이 부른다
+    public void Press()
+    {
+        GameManager manager = GameManager.instance;
+        if (manager == null || pressed || manager.isCleared) return;
         Sfx.Play(pressClip);
         if (revealable != null) revealable.Reveal(transform.position, onColor, 1.4f, 0.8f, 1f);
         pressed = true;

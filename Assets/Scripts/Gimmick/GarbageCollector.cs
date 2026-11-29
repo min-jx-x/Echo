@@ -53,6 +53,7 @@ public class GarbageCollector : MonoBehaviour
     private float nextRevealTime;
     private LineRenderer[] lines;
     private EchoRevealable[] revealables;
+    private readonly float[] scanHeights = new float[3];
     private PlayerController player;
     private readonly List<GameObject> remainingGarbage = new List<GameObject>();
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -115,13 +116,13 @@ public class GarbageCollector : MonoBehaviour
             LineRenderer line = lineObject.AddComponent<LineRenderer>();
             line.sharedMaterial = echo != null ? echo.beamMaterial : null;
             line.useWorldSpace = true;
-            line.widthMultiplier = i == 0 ? 0.06f : 0.03f;
+            line.widthMultiplier = i == 0 ? 0.045f : 0.02f; // 위쪽 선은 가늘고 옅게 (빨간 벽 전체가 밀려오는 압박감을 줄인다)
             line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             line.receiveShadows = false;
             line.positionCount = 2;
             MaterialPropertyBlock block = new MaterialPropertyBlock();
             Color c = scanColor;
-            c.a = i == 0 ? 1f : 0.5f;
+            c.a = i == 0 ? 1f : 0.22f;
             block.SetColor(BaseColorId, c);
             line.SetPropertyBlock(block);
             line.enabled = false;
@@ -130,8 +131,81 @@ public class GarbageCollector : MonoBehaviour
         SetWarning(false, 0f, "");
     }
 
+    // 작성자 서명 (SoundLock) 동안: 스캔은 멈추고(지우지 않는다), 드론들이 서명하는 곳으로 천천히 모여든다
+    // 서명이 맞으면 ShutDown: 내가 심어 둔 보안 장치가 작성자를 알아보고 꺼진다 (빛이 꺼지며 바닥으로 떨어진다)
+    public static bool Paused;
+    public static bool Converging;
+    public static bool ShutDown;
+    public static Vector2 ConvergePoint;
+    private static int nextSlot;          // 모여든 드론이 서는 자리 번호 (좌우 번갈아)
+    private int[] slots;
+    public static void BeginConverge(Vector2 point)
+    {
+        Paused = true;
+        Converging = true;
+        ShutDown = false;
+        ConvergePoint = point;
+        nextSlot = 0;
+    }
+    private float shutdownStart = -1f;
+
+    private void OnDestroy()
+    {
+        Paused = false;
+        Converging = false;
+        ShutDown = false;
+    }
+
+    private void UpdateSecurityDrones()
+    {
+        if (Converging) Ambience.tension = 0.6f; // 모여드는 동안 서버실 웅웅 소리가 커진다
+        for (int i = 0; i < drones.Length; i++)
+        {
+            Transform drone = drones[i];
+            if (drone == null) continue;
+            Vector3 p = drone.position;
+            if (ShutDown)
+            {
+                if (shutdownStart < 0f) shutdownStart = Time.time;
+                float k = Mathf.Clamp01((Time.time - shutdownStart - i * 0.12f) / 0.9f);
+                if (p.y < -15f) continue; // 방 밖에 숨어 있던 드론은 그대로
+                p.z = Mathf.Lerp(p.z, -0.12f, k * k);   // 힘이 빠져 바닥으로 (-Z 가 위)
+                drone.position = p;
+                drone.rotation = Quaternion.Slerp(drone.rotation, Quaternion.Euler(35f, 0f, 20f), k * 0.1f);
+                if (droneOutlines[i] != null && k < 1f && Random.value < 0.3f)
+                    droneOutlines[i].Reveal(drone.position, new Color(0.5f, 0.55f, 0.6f), 1.5f, 0.3f, 0.6f * (1f - k)); // 깜빡이며 꺼진다
+                continue;
+            }
+            if (!Converging) continue;
+            if (p.y < -15f) p = new Vector3(centerX, (minY + maxY) * 0.5f, -droneHeight); // 쉬고 있던 드론은 자기 구역 가운데에서 깨어난다
+            if (slots == null || slots.Length != drones.Length)
+            {
+                slots = new int[drones.Length];
+                for (int k = 0; k < slots.Length; k++) slots[k] = nextSlot++;
+            }
+            // 서명하는 플레이어의 등 뒤(남쪽 통로)에 반원으로 모여 플레이어를 노려본다
+            //  서명하는 동안에는 드론 소리로만 다가오는 게 느껴지고, 서명이 맞으면 시점이 뒤로 돌아 꺼지는 걸 본다
+            int slot = slots[i];
+            float side = slot % 2 == 0 ? -1f : 1f;
+            int rank = slot / 2;
+            float bob = Mathf.Sin(Time.time * 2.2f + slot) * 0.06f;
+            Vector3 target = new Vector3(ConvergePoint.x + side * (0.7f + rank * 0.85f), ConvergePoint.y - 3.3f + rank * 0.35f, -(1.45f + rank * 0.18f) + bob);
+            drone.position = Vector3.MoveTowards(p, target, 3.2f * Time.deltaTime);
+            Vector3 look = new Vector3(0f, 1f, 0f); // 북쪽(서명하는 플레이어 쪽)을 본다
+            drone.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(look.y, look.x) * Mathf.Rad2Deg - 90f);
+            if (droneOutlines[i] != null) droneOutlines[i].Reveal(drone.position, scanColor, 1.5f, 0.3f, 0.8f);
+        }
+    }
+
     private void Update()
     {
+        if (Paused)
+        {
+            ShowLines(false);
+            SetWarning(false, 0f, "");
+            UpdateSecurityDrones();
+            return;
+        }
         GameManager manager = GameManager.instance;
         if (foreshadow)
         {
@@ -228,7 +302,8 @@ public class GarbageCollector : MonoBehaviour
         }
 
         // 스캔선 위치
-        float[] heights = { -0.03f, -lineHeight * 0.5f, -lineHeight };
+        scanHeights[0] = -0.03f; scanHeights[1] = -lineHeight * 0.5f; scanHeights[2] = -lineHeight;
+        float[] heights = scanHeights; // 매 프레임 새 배열을 만들지 않게 재사용
         for (int i = 0; i < lines.Length; i++)
         {
             lines[i].SetPosition(0, new Vector3(centerX - halfWidth, scanY, heights[i]));
@@ -244,7 +319,7 @@ public class GarbageCollector : MonoBehaviour
                 if (revealable == null) continue;
                 for (float x = centerX - halfWidth + 0.6f; x <= centerX + halfWidth - 0.59f; x += 2f)
                 {
-                    revealable.Reveal(new Vector2(x, scanY), scanColor, 0.5f, 1.2f, 0.6f);
+                    revealable.Reveal(new Vector2(x, scanY), scanColor, 0.5f, 1.2f, 0.4f);
                 }
             }
         }
@@ -285,9 +360,9 @@ public class GarbageCollector : MonoBehaviour
             }
             else if (respawnOnDelete)
             {
-                if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.5f, 0.8f);
-                FirstPersonCamera.Shake(1f, 0.4f);
-                player.Respawn("[GC] 삭제되었다  ·  구역 입구에서 복구", playerDeleteClip);
+                // 렌더링이 깨지며 지워진다 (화면은 크게, 소리는 작게). 암전 순간에 구역 입구로 옮겨진다
+                DeleteEffect.Play("[GC] 참조 없음  →  삭제");
+                player.Respawn("", playerDeleteClip, 0.45f, 0.45f);
             }
             else
             {

@@ -101,18 +101,27 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
 
     public void OnSoundHit(SoundHit hit)
     {
-        if (activated || (requireStrong && !hit.strong) || hit.reflections < requiredReflections)
+        if (activated || (requireStrong && !hit.strong))
         {
+            return;
+        }
+        if (hit.reflections < requiredReflections)
+        {
+            // 반사판에서 꺾여 왔는데 거친 수가 모자라다: 몇 개를 거쳐야 하는지 알려 준다 (직접 친 손뼉에는 말하지 않는다)
+            if (hit.viaReflector && Time.time >= nextHintTime)
+            {
+                nextHintTime = Time.time + 2f;
+                WorldTag.Show(transform, "센서", "신호 약함. 꺾인 횟수 " + hit.reflections + " / " + requiredReflections, idleColor);
+            }
             return;
         }
         if (requireFrequency && hit.frequency != requiredFrequency)
         {
             // 틀린 주파수: 어떤 소리가 필요한지 알려 준다 (너무 자주 뜨지 않게 2초 간격)
-            if (GameManager.instance != null && Time.time >= nextHintTime)
+            if (Time.time >= nextHintTime)
             {
                 nextHintTime = Time.time + 2f;
-                string[] names = { "발 구르기 (1번, 주황)", "손뼉 (2번, 파랑)", "손가락 튕기기 (3번, 흰색)" };
-                GameManager.instance.ShowNotice("이 센서는 " + names[(int)requiredFrequency] + "에만 반응한다", idleColor);
+                WorldTag.Show(transform, "센서", "반응 없음. 센서 색과 다른 소리다", idleColor);
             }
             return;
         }
@@ -144,11 +153,10 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
             }
         }
 
-        if (GameManager.instance != null)
         {
             string message = activateMessage != "" ? activateMessage
                 : holdTime > 0f ? "센서 작동: 문이 " + holdTime.ToString("0") + "초 동안 열린다" : "센서 작동: 어딘가의 문이 열렸다";
-            GameManager.instance.ShowNotice(message + progress, activeColor);
+            if (GameManager.instance != null) GameManager.instance.ShowNotice(message + progress, activeColor); // 결과는 다른 곳(다리, 문)에서 생기므로 가운데
         }
         if (GlitchOverlay.instance != null) GlitchOverlay.instance.Burst(0.2f, 0.5f);
     }

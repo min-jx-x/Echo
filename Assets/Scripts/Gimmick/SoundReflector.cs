@@ -18,6 +18,7 @@ public class SoundReflector : MonoBehaviour, IInteractable
     public Vector2 previewIncoming = Vector2.up; // 이 반사판에 소리가 들어오는 방향 (빌더가 지정)
     public float beaconInterval = 3f;
     public SoundSensor[] linkedSensors = new SoundSensor[0]; // 이 반사판이 맞히는 센서 (빌더가 지정)
+    public SoundReflector feeder; // 이 반사판으로 소리를 넘겨주는 앞 반사판 (반사판 두 개를 차례로 거쳐야 하는 퍼즐)
 
     // 연결된 센서가 모두 작동했으면 할 일을 마쳤다: 더 이상 빛줄기·미리보기·깜빡임을 내지 않는다 (선이 계속 떠서 정신없다는 피드백)
     public bool IsDone
@@ -105,11 +106,27 @@ public class SoundReflector : MonoBehaviour, IInteractable
             color = frequency == SoundFrequency.Low ? echo.lowColor : frequency == SoundFrequency.High ? echo.highColor : echo.midColor;
         }
         Collider2D last = SoundBeam.Fire(this, previewIncoming, echo.beamMaterial, color, false, frequency);
+        int ownReflections = SoundBeam.LastReflections;
         SoundSensor sensor = last != null ? last.GetComponent<SoundSensor>() : null;
-        bool connected = sensor != null && !sensor.IsActivated;
-        if (connected && afterTurn && GameManager.instance != null)
+        bool connected = sensor != null && !sensor.IsActivated && ownReflections >= sensor.requiredReflections;
+
+        // 앞 반사판이 있는 퍼즐: 이 반사판만 센서 쪽을 봐서는 안 된다. 맨 앞 반사판부터 길이 다 이어졌는지 본다
+        if (!connected && sensor != null && !sensor.IsActivated && feeder != null)
         {
-            GameManager.instance.ShowNotice("길이 이어졌다", new Color(0.45f, 1f, 0.55f));
+            SoundReflector head = this;
+            for (int guard = 0; head.feeder != null && guard < 6; guard++) head = head.feeder;
+            Collider2D chainLast = SoundBeam.Fire(head, head.previewIncoming, echo.beamMaterial, color, false, frequency, false);
+            connected = chainLast == last && SoundBeam.LastReflections >= sensor.requiredReflections;
+            if (!connected && afterTurn)
+            {
+                WorldTag.Show(transform, "반사판", "출력 방향 일치. 들어오는 소리 없음", new Color(1f, 0.85f, 0.4f));
+            }
+        }
+        if (connected && afterTurn)
+        {
+            // 어느 반사판이 어느 센서로 이어지는지 양쪽 위에 함께 보여 준다
+            WorldTag.Show(transform, "반사판", "경로 연결됨", new Color(0.45f, 1f, 0.55f));
+            WorldTag.Show(sensor.transform, "센서", "신호 대기 중", new Color(0.45f, 1f, 0.55f));
         }
         if (connected)
         {

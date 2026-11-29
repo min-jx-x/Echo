@@ -52,6 +52,27 @@ public class SensorBridge : MonoBehaviour, IFloorSupport
         ghostBlock = new MaterialPropertyBlock();
     }
 
+    // 다리 양옆 난간: 모델의 난간처럼 실제로 막는다 (난간을 뚫고 골짜기로 걸어 나가지 않게). 양 끝(들어가고 나오는 쪽)은 열려 있다
+    private void AddRails()
+    {
+        BoxCollider2D area = GetComponent<BoxCollider2D>();
+        if (area == null) return;
+        Bounds b = area.bounds;
+        bool alongY = b.size.y >= b.size.x; // 긴 쪽 = 건너가는 방향
+        const float thickness = 0.08f;
+        for (int side = -1; side <= 1; side += 2)
+        {
+            GameObject rail = new GameObject("Bridge Rail");
+            rail.transform.SetParent(transform.parent, false);
+            Vector2 center = alongY
+                ? new Vector2(b.center.x + side * (b.extents.x - thickness * 0.5f), b.center.y)
+                : new Vector2(b.center.x, b.center.y + side * (b.extents.y - thickness * 0.5f));
+            rail.transform.position = new Vector3(center.x, center.y, transform.position.z);
+            BoxCollider2D wall = rail.AddComponent<BoxCollider2D>();
+            wall.size = alongY ? new Vector2(thickness, b.size.y) : new Vector2(b.size.x, thickness);
+        }
+    }
+
     public void Place()
     {
         if (placed)
@@ -66,6 +87,7 @@ public class SensorBridge : MonoBehaviour, IFloorSupport
         }
         placed = true;
         if (ghost != null) ghost.enabled = false;
+        AddRails();
         FirstPersonCamera.Shake(1.2f, 0.4f);
         ObjectiveList.Complete("bridge");
         foreach (Renderer part in parts)

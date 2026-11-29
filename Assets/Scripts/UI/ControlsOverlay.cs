@@ -1,19 +1,26 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 // 조작법 창: Tab 을 누르고 있는 동안 보인다
 // 튜토리얼에서는 시작하자마자 몇 초 동안 자동으로 보여 준다 (Tab 을 한 번 누르면 자동 표시는 끝)
+//
+// 막힘 안내: 예전에는 30초 동안 진행이 없으면 힌트 창 전체를 5초 띄웠는데,
+// 종합 맵처럼 원래 오래 걸리는 곳에서 30초마다 저절로 떠서 "Tab 이 자꾸 눌린다"는 버그처럼 보였다 (피드백)
+// → 이제는 화면 아래에 작게 "[Tab] 힌트" 만 깜빡이고, 같은 퀘스트 단계에서는 한 번만 알린다
 public class ControlsOverlay : MonoBehaviour
 {
     public GameObject panel;
     public float showOnStartSeconds = 0f;
     public float autoShowDelay = 0f;     // 자동 표시를 시작하기 전 기다리는 시간 (시작 독백이 끝난 뒤에 뜨도록)
-    public float stuckSeconds = 30f;     // 이 시간 동안 아무 진행이 없으면 힌트 창을 저절로 잠깐 보여 준다 (Tab 을 모르는 사람용)
+    public float stuckSeconds = 45f;     // 이 시간 동안 아무 진행이 없으면 Tab 안내를 작게 보여 준다
     public float stuckShowSeconds = 5f;
     private float stuckHideTime;
+    private float nudgedForProgress = -1f; // 이 진행 시점에 이미 안내했는지
 
     private float autoShowTime;
     private float autoHideTime;
+    private Text nudge;
 
     private void Start()
     {
@@ -21,6 +28,45 @@ public class ControlsOverlay : MonoBehaviour
         ObjectiveList.LastProgressTime = Time.time;
         autoHideTime = showOnStartSeconds > 0f ? autoShowTime + showOnStartSeconds : 0f;
         panel.SetActive(false);
+        CreateNudge();
+    }
+
+    // 힌트 글이 창 밖으로 넘치지 않게: 본문 높이에 맞춰 창 크기를 늘린다 (힌트가 길어진 단계가 있어서)
+    private void FitPanel()
+    {
+        Transform bodyTransform = panel.transform.Find("Body");
+        Text body = bodyTransform != null ? bodyTransform.GetComponent<Text>() : null;
+        RectTransform panelRect = panel.GetComponent<RectTransform>();
+        if (body == null || panelRect == null) return;
+        RectTransform bodyRect = body.rectTransform;
+        bodyRect.anchorMin = bodyRect.anchorMax = new Vector2(0.5f, 1f);
+        bodyRect.pivot = new Vector2(0.5f, 1f);
+        bodyRect.anchoredPosition = new Vector2(0f, -90f);
+        body.horizontalOverflow = HorizontalWrapMode.Wrap;
+        body.verticalOverflow = VerticalWrapMode.Overflow;
+        bodyRect.sizeDelta = new Vector2(1000f, 10f);
+        float height = Mathf.Max(60f, body.preferredHeight + 6f);
+        bodyRect.sizeDelta = new Vector2(1000f, height);
+        panelRect.sizeDelta = new Vector2(1100f, 90f + height + 40f);
+    }
+
+    private void CreateNudge()
+    {
+        if (panel == null || panel.transform.parent == null) return;
+        GameObject o = new GameObject("Tab Nudge", typeof(RectTransform));
+        o.transform.SetParent(panel.transform.parent, false);
+        nudge = o.AddComponent<Text>();
+        if (GameManager.instance != null && GameManager.instance.noticeText != null) nudge.font = GameManager.instance.noticeText.font;
+        if (nudge.font == null) nudge.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        nudge.fontSize = 24;
+        nudge.alignment = TextAnchor.MiddleCenter;
+        nudge.raycastTarget = false;
+        nudge.text = "막혔다면  [Tab]  힌트";
+        RectTransform r = o.GetComponent<RectTransform>();
+        r.anchorMin = r.anchorMax = new Vector2(0.5f, 0f);
+        r.anchoredPosition = new Vector2(0f, 150f);
+        r.sizeDelta = new Vector2(600f, 40f);
+        nudge.enabled = false;
     }
 
     private void Update()
@@ -31,15 +77,26 @@ public class ControlsOverlay : MonoBehaviour
         if (tabHeld)
         {
             autoHideTime = 0f; // 직접 Tab 을 쓰기 시작하면 자동 표시는 그만
-            ObjectiveList.LastProgressTime = Time.time; // 힌트를 직접 봤으면 다시 30초를 센다
+            stuckHideTime = 0f;
+            nudgedForProgress = ObjectiveList.LastProgressTime; // 힌트를 직접 봤으면 이 단계에서는 다시 안내하지 않는다
         }
 
-        // 막힘 감지: 30초 동안 퀘스트가 하나도 진행되지 않으면 힌트를 5초 보여 주고, 다시 30초를 센다
-        if (stuckSeconds > 0f && !StageMonologue.IsReading && Time.time - ObjectiveList.LastProgressTime >= stuckSeconds)
+        // 막힘 감지: 같은 퀘스트 단계에서 한 번만
+        bool sameStep = Mathf.Approximately(nudgedForProgress, ObjectiveList.LastProgressTime);
+        if (stuckSeconds > 0f && !sameStep && !StageMonologue.IsReading && Time.time - ObjectiveList.LastProgressTime >= stuckSeconds)
         {
-            ObjectiveList.LastProgressTime = Time.time;
+            nudgedForProgress = ObjectiveList.LastProgressTime;
             stuckHideTime = Time.time + stuckShowSeconds;
         }
-        panel.SetActive(tabHeld || (Time.time >= autoShowTime && Time.time < autoHideTime) || Time.time < stuckHideTime);
+
+        bool showPanel = tabHeld || (Time.time >= autoShowTime && Time.time < autoHideTime);
+        panel.SetActive(showPanel);
+        if (showPanel) FitPanel(); // 켜진 뒤에 재야 정확하다 (본문이 바뀌어도 맞춰진다)
+        if (nudge != null)
+        {
+            bool show = !tabHeld && Time.time < stuckHideTime;
+            nudge.enabled = show;
+            if (show) nudge.color = new Color(0.55f, 0.85f, 1f, 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.time * 3f)));
+        }
     }
 }
