@@ -10,7 +10,9 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
     public EchoSystem echo;
     public int requiredReflections = 1;
     public bool requireStrong = true;
-    public float maxHearDistance = 0f; // > 0 이면 플레이어가 이 거리 안에서 낸 소리(직접 친 소리)만 듣는다 (다른 방에서 발 구르기로 열리던 문제)
+    public float maxHearDistance = 0f; // > 0 이면 플레이어가 이 거리 안에서 낸 소리(직접 친 소리)만 듣는다
+    public Rect hearArea;              // 넓이가 있으면 플레이어가 이 영역(같은 구역) 안에서 낸 소리만 듣는다 (다른 방에서 열리던 문제)
+                                       // 거리 제한은 대각선 자리에서 안 열리는 문제가 있어서, 종합 맵 C 는 구역 영역으로 판단한다
     public float holdTime = 0f;
     public Color activeColor = new Color(0.4f, 1f, 0.55f);
     public string activateMessage = "";  // 작동했을 때 문구 (비어 있으면 기본 문구)
@@ -107,12 +109,14 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
         {
             return;
         }
-        if (maxHearDistance > 0f && !hit.viaReflector)
+        if ((maxHearDistance > 0f || hearArea.width > 0f) && !hit.viaReflector)
         {
             if (hearPlayer == null) hearPlayer = FindAnyObjectByType<PlayerController>();
-            if (hearPlayer != null && Vector2.Distance(hearPlayer.transform.position, transform.position) > maxHearDistance)
+            if (hearPlayer != null)
             {
-                return; // 멀리서 친 소리는 너무 약해서 반응하지 않는다
+                Vector2 pp = hearPlayer.transform.position;
+                if (maxHearDistance > 0f && Vector2.Distance(pp, transform.position) > maxHearDistance) return; // 멀리서 친 소리는 약하다
+                if (hearArea.width > 0f && !hearArea.Contains(pp)) return; // 다른 구역에서 낸 소리
             }
         }
         if (hit.reflections < requiredReflections)
