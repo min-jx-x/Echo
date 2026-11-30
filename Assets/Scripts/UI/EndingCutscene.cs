@@ -94,20 +94,23 @@ public class EndingCutscene : MonoBehaviour
         yield return Say("...돌아왔다.", 2f);
         if (successClip != null) AudioSource.PlayClipAtPoint(successClip, cam.transform.position);
         yield return TypeScreen(Clock + "[SYSTEM] Renderer restored.\n> Build succeeded.  0 errors, 0 warnings\n", 1.2f);
-        if (GameProgress.MemosFound >= GameProgress.MemoCount) yield return Say("메모를 전부 찾았다.", 2f);
+        // (메모를 다 찾았는지는 모니터의 Hidden memos 줄로 보여 준다. 대사로는 말하지 않는다)
         yield return Say("꿈이었을까.", 2.2f);
 
         // 3) 완성된 게임의 제목과 만든 사람
         yield return TypeScreen(Clock + "[SYSTEM] Renderer restored.\n> Build succeeded.  0 errors, 0 warnings\n> Hidden memos: " + GameProgress.MemosFound + " / " + GameProgress.MemoCount
             + "\n> Claps: " + PlaytestLog.totalClaps + "   Time: " + Mathf.FloorToInt(PlaytestLog.totalTime / 60f) + ":" + Mathf.FloorToInt(PlaytestLog.totalTime % 60f).ToString("00")
             + "\n\n        E C H O\n\n   " + credit, 1.5f);
-        yield return Say("플레이해 주셔서 감사합니다", 3.5f);
 
         // 3-1) 이상한 경험의 여운: 습관처럼 손뼉을 한 번 쳐 본다. 실습실은 그냥 실습실이다
-        yield return new WaitForSeconds(0.6f);
+        yield return new WaitForSeconds(1.2f);
         if (clapClip != null) AudioSource.PlayClipAtPoint(clapClip, cam.transform.position, 0.7f);
         yield return new WaitForSeconds(0.9f);
         yield return Say("...손바닥이 아직 얼얼하다.", 2.8f);
+
+        // 3-2) 진짜 마지막 인사
+        yield return new WaitForSeconds(0.5f);
+        yield return Say("플레이해 주셔서 감사합니다", 3.5f);
 
         // 4) 암전 → 타이틀
         for (float t = 0f; t < 1.2f; t += Time.deltaTime)

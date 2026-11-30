@@ -18,7 +18,11 @@ public class CorruptCore : MonoBehaviour
     {
         revealable = GetComponent<EchoRevealable>();
         nextGlitch = Time.time + Random.Range(1f, 3f);
+        // 데이터 신호 읽기: 씬에 하나만 만든다 (진짜·가짜 데이터 위에 HUD 문구)
+        if (FindAnyObjectByType<DataSignalReader>() == null) new GameObject("Data Signal Reader").AddComponent<DataSignalReader>();
     }
+
+    public bool Triggered { get { return triggered; } }
 
     private void Update()
     {

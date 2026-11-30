@@ -78,7 +78,15 @@ public class WorldTag : MonoBehaviour
         return true;
     }
 
+    private static Camera cachedCamera; // 매 프레임 카메라를 찾지 않게 (씬이 바뀌면 다시 찾는다)
     private static Camera ViewCamera()
+    {
+        if (cachedCamera != null) return cachedCamera;
+        cachedCamera = FindCamera();
+        return cachedCamera;
+    }
+
+    private static Camera FindCamera()
     {
         if (FirstPersonCamera.instance != null)
         {

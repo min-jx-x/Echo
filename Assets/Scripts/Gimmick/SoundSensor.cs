@@ -10,6 +10,7 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
     public EchoSystem echo;
     public int requiredReflections = 1;
     public bool requireStrong = true;
+    public float maxHearDistance = 0f; // > 0 이면 플레이어가 이 거리 안에서 낸 소리(직접 친 소리)만 듣는다 (다른 방에서 발 구르기로 열리던 문제)
     public float holdTime = 0f;
     public Color activeColor = new Color(0.4f, 1f, 0.55f);
     public string activateMessage = "";  // 작동했을 때 문구 (비어 있으면 기본 문구)
@@ -33,6 +34,7 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
 
     private bool activated;
     public bool IsActivated { get { return activated; } }
+    private PlayerController hearPlayer;
     private float closeTime;
     private Color idleColor;
     private Tint tint;
@@ -105,6 +107,14 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
         {
             return;
         }
+        if (maxHearDistance > 0f && !hit.viaReflector)
+        {
+            if (hearPlayer == null) hearPlayer = FindAnyObjectByType<PlayerController>();
+            if (hearPlayer != null && Vector2.Distance(hearPlayer.transform.position, transform.position) > maxHearDistance)
+            {
+                return; // 멀리서 친 소리는 너무 약해서 반응하지 않는다
+            }
+        }
         if (hit.reflections < requiredReflections)
         {
             // 반사판에서 꺾여 왔는데 거친 수가 모자라다: 몇 개를 거쳐야 하는지 알려 준다 (직접 친 손뼉에는 말하지 않는다)
@@ -173,11 +183,14 @@ public class SoundSensor : MonoBehaviour, ISoundReceiver
         // 시간이 다 됐다: 문을 다시 닫고 센서를 초기화
         activated = false;
         if (tint != null) tint.Color = idleColor;
+        bool anyClosed = false;
         foreach (SafeGate gate in gates)
         {
-            gate.Close();
+            if (!gate.Close()) continue; // 안쪽에 들어가 있으면 닫히지 않는다 (갇히지 않게)
+            anyClosed = true;
             if (echo != null) echo.Emit(gate.transform.position, 24, 0.8f); // 문이 닫히는 소리
         }
-        if (GameManager.instance != null) GameManager.instance.ShowNotice("문이 다시 닫혔다");
+        // 실제로 닫혔을 때만 알린다 (열려 있는데 "닫혔다"고 뜨면 헷갈린다)
+        if (anyClosed && GameManager.instance != null) GameManager.instance.ShowNotice("문이 다시 닫혔다 · 센서를 다시 울리면 열린다");
     }
 }

@@ -137,7 +137,9 @@ public class GarbageCollector : MonoBehaviour
     public static bool Converging;
     public static bool ShutDown;
     public static Vector2 ConvergePoint;
-    private static int nextSlot;          // 모여든 드론이 서는 자리 번호 (좌우 번갈아)
+    private static int nextSlot;
+    public static AudioClip ShutdownClip; // 드론 하나가 꺼질 때 나는 전원 차단음 (SoundLock 이 넘겨준다)
+    private bool[] offPlayed;          // 모여든 드론이 서는 자리 번호 (좌우 번갈아)
     private int[] slots;
     public static void BeginConverge(Vector2 point)
     {
@@ -164,10 +166,23 @@ public class GarbageCollector : MonoBehaviour
             Transform drone = drones[i];
             if (drone == null) continue;
             Vector3 p = drone.position;
+            // 서명하는 동안 드론들이 바로 옆에 모여서 비행음이 너무 시끄럽다 → 작게. 꺼질 때는 서서히 사라진다
+            AudioSource hum = drone.GetComponent<AudioSource>();
+            if (hum != null)
+            {
+                float targetVolume = ShutDown ? 0f : 0.18f;
+                hum.volume = Mathf.MoveTowards(hum.volume, targetVolume, (ShutDown ? 0.5f : 1.5f) * Time.deltaTime);
+            }
             if (ShutDown)
             {
                 if (shutdownStart < 0f) shutdownStart = Time.time;
                 float k = Mathf.Clamp01((Time.time - shutdownStart - i * 0.12f) / 0.9f);
+                if (offPlayed == null || offPlayed.Length != drones.Length) offPlayed = new bool[drones.Length];
+                if (k > 0f && !offPlayed[i] && p.y > -15f)
+                {
+                    offPlayed[i] = true; // 드론마다 조금씩 늦게 "툭" 꺼진다 (작게)
+                    if (ShutdownClip != null) AudioSource.PlayClipAtPoint(ShutdownClip, drone.position, 0.4f);
+                }
                 if (p.y < -15f) continue; // 방 밖에 숨어 있던 드론은 그대로
                 p.z = Mathf.Lerp(p.z, -0.12f, k * k);   // 힘이 빠져 바닥으로 (-Z 가 위)
                 drone.position = p;

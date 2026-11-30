@@ -13,14 +13,13 @@ public class ControlsOverlay : MonoBehaviour
     public GameObject panel;
     public float showOnStartSeconds = 0f;
     public float autoShowDelay = 0f;     // 자동 표시를 시작하기 전 기다리는 시간 (시작 독백이 끝난 뒤에 뜨도록)
-    public float stuckSeconds = 45f;     // 이 시간 동안 아무 진행이 없으면 Tab 안내를 작게 보여 준다
-    public float stuckShowSeconds = 5f;
+    public float stuckSeconds = 30f;     // 이 시간 동안 아무 진행이 없으면 아래 안내 줄의 "Tab 힌트"가 깜빡인다
+    public float stuckShowSeconds = 8f;
     private float stuckHideTime;
     private float nudgedForProgress = -1f; // 이 진행 시점에 이미 안내했는지
 
     private float autoShowTime;
     private float autoHideTime;
-    private Text nudge;
 
     private void Start()
     {
@@ -50,23 +49,36 @@ public class ControlsOverlay : MonoBehaviour
         panelRect.sizeDelta = new Vector2(1100f, 90f + height + 40f);
     }
 
+    // 막혔을 때: 화면 가운데에 새 글을 띄우지 않고, 화면 아래 조작 안내 줄의 "Tab 힌트" 글자만 색을 바꿔 깜빡인다
     private void CreateNudge()
     {
-        if (panel == null || panel.transform.parent == null) return;
-        GameObject o = new GameObject("Tab Nudge", typeof(RectTransform));
-        o.transform.SetParent(panel.transform.parent, false);
-        nudge = o.AddComponent<Text>();
-        if (GameManager.instance != null && GameManager.instance.noticeText != null) nudge.font = GameManager.instance.noticeText.font;
-        if (nudge.font == null) nudge.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        nudge.fontSize = 24;
-        nudge.alignment = TextAnchor.MiddleCenter;
-        nudge.raycastTarget = false;
-        nudge.text = "막혔다면  [Tab]  힌트";
-        RectTransform r = o.GetComponent<RectTransform>();
-        r.anchorMin = r.anchorMax = new Vector2(0.5f, 0f);
-        r.anchoredPosition = new Vector2(0f, 150f);
-        r.sizeDelta = new Vector2(600f, 40f);
-        nudge.enabled = false;
+        Transform canvasTransform = panel != null ? panel.transform.parent : null;
+        Transform guideTransform = canvasTransform != null ? canvasTransform.Find("Guide Text") : null;
+        guide = guideTransform != null ? guideTransform.GetComponent<Text>() : null;
+        if (guide != null)
+        {
+            guide.supportRichText = true;
+            guideBase = guide.text;
+        }
+    }
+
+    private Text guide;
+    private string guideBase;
+    private bool guideFlashing;
+
+    private void UpdateGuideFlash(bool flash)
+    {
+        if (guide == null || string.IsNullOrEmpty(guideBase) || !guideBase.Contains("Tab 힌트")) return;
+        if (!flash)
+        {
+            if (guideFlashing) { guide.text = guideBase; guideFlashing = false; }
+            return;
+        }
+        guideFlashing = true;
+        float k = 0.5f + 0.5f * Mathf.Sin(Time.time * 6f);
+        Color c = Color.Lerp(new Color(1f, 0.85f, 0.4f), new Color(1f, 1f, 1f), k);
+        string hex = ColorUtility.ToHtmlStringRGB(c);
+        guide.text = guideBase.Replace("Tab 힌트", "<b><color=#" + hex + ">Tab 힌트</color></b>");
     }
 
     private void Update()
@@ -92,11 +104,6 @@ public class ControlsOverlay : MonoBehaviour
         bool showPanel = tabHeld || (Time.time >= autoShowTime && Time.time < autoHideTime);
         panel.SetActive(showPanel);
         if (showPanel) FitPanel(); // 켜진 뒤에 재야 정확하다 (본문이 바뀌어도 맞춰진다)
-        if (nudge != null)
-        {
-            bool show = !tabHeld && Time.time < stuckHideTime;
-            nudge.enabled = show;
-            if (show) nudge.color = new Color(0.55f, 0.85f, 1f, 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.time * 3f)));
-        }
+        UpdateGuideFlash(!tabHeld && Time.time < stuckHideTime);
     }
 }

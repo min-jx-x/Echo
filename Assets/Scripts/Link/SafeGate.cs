@@ -23,10 +23,10 @@ public class SafeGate : MonoBehaviour
         if (moveClip != null) AudioSource.PlayClipAtPoint(moveClip, transform.position);
     }
 
-    // 다시 닫기 (시간제한 센서가 사용)
-    public void Close()
+    // 다시 닫기 (시간제한 센서가 사용). 실제로 닫혔으면 true, 안쪽에 사람이 있어서 열어 뒀으면 false
+    public bool Close()
     {
-        if (stayOpen) return;
+        if (stayOpen) return false;
         // 시간 제한 문인데 플레이어가 이미 안쪽에 들어갔으면 계속 열어 둔다 (갇히지 않게)
         if (keepOpenArea.width > 0f)
         {
@@ -34,11 +34,12 @@ public class SafeGate : MonoBehaviour
             if (player != null && keepOpenArea.Contains((Vector2)player.transform.position))
             {
                 stayOpen = true;
-                return;
+                return false;
             }
         }
         gateCollider.enabled = true;
         gateHeight.SetRaised(true, false);
         if (moveClip != null) AudioSource.PlayClipAtPoint(moveClip, transform.position);
+        return true;
     }
 }

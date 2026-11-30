@@ -512,6 +512,7 @@ public class EchoSystem : MonoBehaviour
     {
         UpdateHeat();
         UpdatePendingHits();
+        UpdatePendingFreeze();
 
         // 뒤에서부터 돌아야 중간에 지워도 순서가 꼬이지 않는다
         for (int i = waves.Count - 1; i >= 0; i--)
@@ -641,6 +642,11 @@ public class EchoSystem : MonoBehaviour
             {
                 own = hit.GetComponent<Tint>().Color;
                 own.a = 1f;
+                // 내 파동이 데이터에 닿았다 → 그 데이터의 신호 상태를 HUD 로 (종합 맵)
+                if (wave.strong && DataSignalReader.Instance != null && (hit.GetComponent<DataFragment>() != null || hit.GetComponent<CorruptCore>() != null))
+                {
+                    DataSignalReader.Instance.Touched(hit.transform);
+                }
             }
             revealable.Reveal(wave.position, own, floorRevealRadius, life);
         }
@@ -649,7 +655,42 @@ public class EchoSystem : MonoBehaviour
 
     // 우클릭: 지금 퍼지고 있는 손뼉 소리를 그 자리에서 굳힌다
     // 손뼉(strong) 줄기마다 발판 한 장을 만들고, 그 줄기는 멈춘다 (발소리는 굳지 않는다)
+    // 우클릭 굳히기 (플레이어가 부른다)
+    //  예전에는 누른 그 순간에 굳힐 물결이 없으면(아직 구덩이 위에 안 닿았거나, 이미 사라졌으면) 아무 일도 없어서
+    //  "3~4번 눌러야 굳는다"는 버그처럼 느껴졌다 → 0.7초 동안 입력을 기억해 두고, 물결이 굳힐 수 있는 곳에 닿는 순간 굳힌다
+    private float pendingFreezeUntil = -1f;
+    private float nextFreezeTipTime;
+
     public bool TryFreeze()
+    {
+        if (!allowFreeze) return false;
+        if (TryFreezeNow(true)) { pendingFreezeUntil = -1f; return true; }
+        bool anyStrong = false;
+        for (int i = 0; i < waves.Count; i++) if (waves[i].strong) { anyStrong = true; break; }
+        if (anyStrong && !(freezeCharges >= 0 && freezeLeft <= 0))
+        {
+            pendingFreezeUntil = Time.time + 0.7f; // 곧 닿을 물결을 기다린다
+        }
+        else if (!anyStrong && Time.time >= nextFreezeTipTime && GameManager.instance != null && !(freezeCharges >= 0 && freezeLeft <= 0))
+        {
+            nextFreezeTipTime = Time.time + 2f;
+            GameManager.instance.ShowNotice("굳힐 소리가 없다 · 손뼉을 치고, 물결이 퍼지는 동안 우클릭", frozenColor);
+        }
+        return false;
+    }
+
+    private void UpdatePendingFreeze()
+    {
+        if (pendingFreezeUntil < 0f) return;
+        if (TryFreezeNow(true)) { pendingFreezeUntil = -1f; return; }
+        if (Time.time >= pendingFreezeUntil)
+        {
+            pendingFreezeUntil = -1f;
+            TryFreezeNow(false); // 끝내 못 굳혔으면 이유를 알려 준다 ("여기서는 소리가 굳지 않는다")
+        }
+    }
+
+    private bool TryFreezeNow(bool silentOutside)
     {
         if (!allowFreeze)
         {
@@ -680,7 +721,7 @@ public class EchoSystem : MonoBehaviour
             made++;
         }
 
-        if (made == 0 && outside > 0 && GameManager.instance != null)
+        if (made == 0 && outside > 0 && !silentOutside && GameManager.instance != null)
         {
             GameManager.instance.ShowNotice("여기서는 소리가 굳지 않는다");
         }

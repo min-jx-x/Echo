@@ -625,7 +625,7 @@ public static class StageBuilder
         Stage stage = BeginStage("흩어진 나를 모아 탈출하기");
         stage.guideText.text = "우클릭 굳히기  ·  E 반사판  ·  1 2 3 소리 바꾸기";
         AddMonologue(stage, "가비지 컬렉터가 깨어났다. 참조되지 않은 데이터는 지워진다.\n흩어진 '나'를 모아, 북쪽 끝에서 빠져나가야 한다.", true);
-        stage.tip = "- GC 드론: 빨간 선이 지나가기 직전에 손뼉 (참조 중이면 지워지지 않는다)\n- 가운데 통로: 데이터 3개를 모으기 전까지 안전\n- 구역: A 굳히기 · B 반사판 두 개 · C 발 구르기 · D 손가락 튕기기\n- 작성자 서명: 잠금이 들려준 소리를 같은 순서로 (1·2·3 으로 바꾸며 클릭)";
+        stage.tip = "- GC 드론: 빨간 선이 지나가기 직전에 손뼉 (참조 중이면 지워지지 않는다)\n- 가운데 통로: 데이터 3개를 모으기 전까지 안전\n- 구역: A 굳히기 · B 반사판 두 개 · C 발 구르기 · D 손가락 튕기기\n- C 구역 문: 5초 안에 들어가기만 하면 된다 (안에 있으면 닫히지 않는다)\n- 작성자 서명: 잠금이 들려준 소리를 같은 순서로 (1·2·3 으로 바꾸며 클릭)";
         World world = stage.world;
         BuildFinalShell(stage);
         AddFrequencyUI(stage);
@@ -706,10 +706,15 @@ public static class StageBuilder
         AddWall(world, "Vault South A", new Vector2(-8.8f, 13.6f), new Vector2(0.4f, 0.3f));
         AddWall(world, "Vault South B", new Vector2(-6.325f, 13.6f), new Vector2(0.55f, 0.3f));
         SafeGate vaultGate = AddSafeGate(world, new Vector2(-7.6f, 13.6f));
+        // 상자 대신 AI 3D 문 모델 (출입문과 같은 모델). 색은 주황 센서와 같게 → "이 센서가 여는 문"으로 읽히고, 다음 방 출구(갈색)와 구별된다
+        Tint vaultTint = vaultGate.GetComponent<Tint>();
+        if (vaultTint != null) vaultTint.Color = new Color(1f, 0.6f, 0.3f);
+        AttachDoorModel(vaultGate.gameObject);
         vaultGate.keepOpenArea = new Rect(-9f, 13.3f, 2.8f, 3.2f); // 문 안쪽(구석 방)에 들어갔으면 닫히지 않는다 (월드 원점 = 방 원점)
         AddThinWall(world, "Thin Wall", new Vector2(-2.7f, 15.0f), new Vector2(1.2f, 0.15f), thinTint);
-        SoundSensor orange = AddFrequencySensor(stage, new Vector2(-2.7f, 15.8f), SoundFrequency.Low, vaultGate, "주황 센서 작동: 구석 방 문이 5초 동안 열린다", 180f);
+        SoundSensor orange = AddFrequencySensor(stage, new Vector2(-2.7f, 15.8f), SoundFrequency.Low, vaultGate, "주황 센서 작동: 구석 방 문이 5초 동안 열린다 · 안에 들어가면 다시 닫히지 않는다", 180f);
         orange.holdTime = 5f; // 난이도: 센서에서 구석 방 문까지 약 5칸을 5초 안에 달려가야 한다
+        orange.maxHearDistance = 4.5f; // 칸막이 앞(이 구역)에서 구른 발소리만 듣는다. 다른 방에서는 열리지 않는다
         orange.pillar = true;
         orange.caseRadius = 1.0f;
         AddCore(stage, new Vector2(-7.6f, 15.3f), "과제 · ECHO, 기말 프로젝트");
@@ -765,6 +770,7 @@ public static class StageBuilder
         soundLock.okClip = LoadClip("build_success");
         soundLock.failClip = LoadClip("gc_pulse");
         soundLock.alarmClip = LoadClip("gc_alarm") ?? LoadClip("gc_pulse"); // 서명 시작: 보안 드론이 모여든다
+        soundLock.droneOffClip = LoadClip("drone_off"); // 서명 성공: 드론이 하나씩 꺼지는 소리 (파일이 없으면 소리 없이)
         soundLock.authorName = PlayerName;   // 작성자 서명 = 학번 끝 4자리를 배운 세 소리로 친다
         soundLock.studentId = StudentId;
         finalExit.soundLock = soundLock;

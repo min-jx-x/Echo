@@ -64,9 +64,10 @@ public class SensorBridge : MonoBehaviour, IFloorSupport
         {
             GameObject rail = new GameObject("Bridge Rail");
             rail.transform.SetParent(transform.parent, false);
+            // 난간은 다리 바깥 가장자리에 붙인다 → 다리 폭을 전부 걸을 수 있다 (좁아서 걸린다는 피드백)
             Vector2 center = alongY
-                ? new Vector2(b.center.x + side * (b.extents.x - thickness * 0.5f), b.center.y)
-                : new Vector2(b.center.x, b.center.y + side * (b.extents.y - thickness * 0.5f));
+                ? new Vector2(b.center.x + side * (b.extents.x + thickness * 0.5f), b.center.y)
+                : new Vector2(b.center.x, b.center.y + side * (b.extents.y + thickness * 0.5f));
             rail.transform.position = new Vector3(center.x, center.y, transform.position.z);
             BoxCollider2D wall = rail.AddComponent<BoxCollider2D>();
             wall.size = alongY ? new Vector2(thickness, b.size.y) : new Vector2(b.size.x, thickness);

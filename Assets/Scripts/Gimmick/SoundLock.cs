@@ -22,7 +22,8 @@ public class SoundLock : MonoBehaviour
     public AudioClip tickClip;
     public AudioClip okClip;
     public AudioClip failClip;
-    public AudioClip alarmClip;   // 서명을 시작하면 울리는 보안 경보 (드론이 모여든다)
+    public AudioClip alarmClip;
+    public AudioClip droneOffClip; // 보안 드론이 꺼지는 소리 (없으면 소리 없이 꺼진다)   // 서명을 시작하면 울리는 보안 경보 (드론이 모여든다)
     public string authorName = "";
     public string studentId = "";
     public float tolerance = 0.4f;
@@ -35,6 +36,7 @@ public class SoundLock : MonoBehaviour
     private string digits;
 
     private ExitButton button;
+    private Camera viewCamera;
     private AudioSource voice;
     private int fails;
     private bool listening;
@@ -173,6 +175,8 @@ public class SoundLock : MonoBehaviour
                 //  1) 서명 일치 → 2) 시점이 뒤로 돌아 등 뒤에 모여 있던 드론들을 본다 → 3) 충격파와 함께 드론이 꺼지며 떨어진다
                 if (GlitchOverlay.instance != null) GlitchOverlay.instance.dangerLevel = 0f;
                 yield return Type("> 서명 일치\n> 작성자 확인 중...");
+                yield return new WaitForSeconds(0.5f);
+                canvas.gameObject.SetActive(false); // 드론을 돌아볼 때는 서명 창을 치운다
                 FirstPersonCamera cam = FirstPersonCamera.instance;
                 if (cam != null)
                 {
@@ -190,6 +194,7 @@ public class SoundLock : MonoBehaviour
                     }
                 }
                 yield return new WaitForSeconds(0.3f);
+                GarbageCollector.ShutdownClip = droneOffClip;
                 GarbageCollector.Converging = false;
                 GarbageCollector.ShutDown = true;
                 if (echo != null)
@@ -200,7 +205,6 @@ public class SoundLock : MonoBehaviour
                 }
                 FirstPersonCamera.Shake(1.0f, 0.4f);
                 if (GameManager.instance != null) GameManager.instance.ShowNotice("[SECURITY] 작성자 확인  ·  보안 드론 해제", new Color(0.45f, 1f, 0.6f));
-                StartCoroutine(Type("> 서명 일치\n> 보안 드론 해제 · 빌드 승인"));
                 yield return new WaitForSeconds(2.2f); // 드론들이 꺼져 떨어지는 걸 다 보고 나서 탈출
                 FirstPersonCamera.Cinematic = false;
             }
@@ -269,7 +273,8 @@ public class SoundLock : MonoBehaviour
     private void LateUpdate()
     {
         if (canvas == null || !canvas.gameObject.activeSelf) return;
-        Camera cam = FirstPersonCamera.instance != null ? FirstPersonCamera.instance.GetComponentInChildren<Camera>() : Camera.main;
+        if (viewCamera == null) viewCamera = FirstPersonCamera.instance != null ? FirstPersonCamera.instance.GetComponentInChildren<Camera>() : Camera.main;
+        Camera cam = viewCamera;
         if (cam == null) return;
         // 버튼에 선으로 붙어 있다. 버튼이 화면 밖이면 선 없이 화면 아래쪽에 (지시를 놓치지 않게)
         Vector3 screen = cam.WorldToScreenPoint(transform.position + new Vector3(0f, 0f, -0.6f));
@@ -333,7 +338,7 @@ public class SoundLock : MonoBehaviour
         box = boxObject.GetComponent<RectTransform>();
         box.pivot = new Vector2(0f, 0f);
         box.anchoredPosition = new Vector2(56f, 56f);
-        box.sizeDelta = new Vector2(540f, 210f);
+        box.sizeDelta = new Vector2(540f, 218f);
 
         GameObject bar = new GameObject("Underline", typeof(RectTransform));
         bar.transform.SetParent(boxObject.transform, false);
@@ -347,7 +352,13 @@ public class SoundLock : MonoBehaviour
 
         MakeText(boxObject.transform, "[ 작성자 서명 · BUILD AUTH ]", 15, new Vector2(20f, -12f), new Vector2(500f, 20f), amber, TextAnchor.UpperLeft);
         logText = MakeText(boxObject.transform, "", 21, new Vector2(20f, -36f), new Vector2(500f, 60f), new Color(0.88f, 0.94f, 1f), TextAnchor.UpperLeft);
-        stateText = MakeText(boxObject.transform, "", 20, new Vector2(20f, -170f), new Vector2(500f, 28f), amber, TextAnchor.UpperLeft);
+        stateText = MakeText(boxObject.transform, "", 20, new Vector2(20f, -182f), new Vector2(500f, 28f), amber, TextAnchor.UpperLeft);
+
+        // 조작 안내 한 줄 (처음 보는 사람도 바로 따라 할 수 있게). 키 색 = 소리 색
+        string legend = "<color=#" + ColorUtility.ToHtmlStringRGB(ColorOf(SoundFrequency.Low)) + ">1 발 구르기</color>   "
+            + "<color=#" + ColorUtility.ToHtmlStringRGB(ColorOf(SoundFrequency.Mid)) + ">2 손뼉</color>   "
+            + "<color=#" + ColorUtility.ToHtmlStringRGB(ColorOf(SoundFrequency.High)) + ">3 손가락 튕기기</color>   (바꾸고 클릭)";
+        MakeText(boxObject.transform, legend, 16, new Vector2(20f, -154f), new Vector2(500f, 22f), Color.white, TextAnchor.UpperLeft);
 
         BuildPattern();
         for (int i = 0; i < notes.Length; i++)
